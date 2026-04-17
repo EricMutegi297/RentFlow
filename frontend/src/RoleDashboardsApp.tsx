@@ -341,11 +341,14 @@ function LandlordDashboard({
   }
 
   const getAssignedCaretakerName = (property: Property) => {
-    const assigned = workspace.caretakers.find(
-      (caretaker) => caretaker.id === property.caretakerId || caretaker.propertyIds?.includes(property.id) || caretaker.propertyId === property.id,
+    const exactAssigned = workspace.caretakers.find((caretaker) => caretaker.id === property.caretakerId)
+    if (exactAssigned) return exactAssigned.fullName
+
+    const fallbackAssigned = workspace.caretakers.find(
+      (caretaker) => caretaker.propertyIds?.includes(property.id) || caretaker.propertyId === property.id,
     )
 
-    return assigned?.fullName || 'Unassigned'
+    return fallbackAssigned?.fullName || 'Unassigned'
   }
 
   const startCaretakerEdit = (caretaker: Caretaker) => {
