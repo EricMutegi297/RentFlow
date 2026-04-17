@@ -1,0 +1,483 @@
+{
+  "landlords": [
+    {
+      "id": "landlord_bc46cb68ad",
+      "name": "Automation Test",
+      "email": "test91472@rentflow.app",
+      "password": "demo1234",
+      "role": "landlord",
+      "createdAt": "2026-04-17T19:59:55.199Z",
+      "trialEndsAt": "2026-04-16T19:59:55.213Z",
+      "subscriptionStatus": "active",
+      "plan": "monthly",
+      "subscriptionEndsAt": "2026-05-17T19:59:55.249Z"
+    },
+    {
+      "id": "landlord_e068242ba4",
+      "name": "Demo Landlord",
+      "email": "landlord@rentflow.app",
+      "password": "demo1234",
+      "role": "landlord",
+      "createdAt": "2026-04-17T20:07:13.963Z",
+      "trialEndsAt": "2026-05-17T20:07:13.963Z",
+      "subscriptionStatus": "trial",
+      "plan": "free-trial"
+    },
+    {
+      "id": "landlord_e99110c636",
+      "name": "Branch Landlord",
+      "email": "owner96994@rentflow.app",
+      "password": "demo1234",
+      "role": "landlord",
+      "createdAt": "2026-04-17T20:36:48.629Z",
+      "trialEndsAt": "2026-05-17T20:36:48.629Z",
+      "subscriptionStatus": "trial",
+      "plan": "free-trial"
+    },
+    {
+      "id": "landlord_80e34cf45a",
+      "name": "Role Owner",
+      "email": "role29912@rentflow.app",
+      "password": "owner123",
+      "role": "landlord",
+      "createdAt": "2026-04-17T20:53:29.590Z",
+      "trialEndsAt": "2026-05-17T20:53:29.590Z",
+      "subscriptionStatus": "trial",
+      "plan": "free-trial"
+    },
+    {
+      "id": "landlord_46081da3cb",
+      "name": "Role Owner",
+      "email": "role72196@rentflow.app",
+      "password": "owner123",
+      "role": "landlord",
+      "createdAt": "2026-04-17T20:55:08.802Z",
+      "trialEndsAt": "2026-05-17T20:55:08.802Z",
+      "subscriptionStatus": "trial",
+      "plan": "free-trial"
+    },
+    {
+      "id": "landlord_8abf1f8edc",
+      "name": "Demo Landlord4",
+      "email": "landlordv@rentflow.app",
+      "password": "demo1234",
+      "role": "landlord",
+      "createdAt": "2026-04-17T21:09:09.820Z",
+      "trialEndsAt": "2026-05-17T21:09:09.820Z",
+      "subscriptionStatus": "trial",
+      "plan": "free-trial"
+    }
+  ],
+  "properties": [
+    {
+      "id": "property_dca2458a31",
+      "landlordId": "landlord_bc46cb68ad",
+      "name": "QA Residency",
+      "location": "Nairobi",
+      "createdAt": "2026-04-17T19:59:55.209Z",
+      "units": [
+        {
+          "id": "unit_48fcb74328",
+          "name": "A1",
+          "occupied": false
+        },
+        {
+          "id": "unit_5a15dd4fd9",
+          "name": "A2",
+          "occupied": false
+        }
+      ]
+    },
+    {
+      "id": "property_55eb02acdb",
+      "landlordId": "landlord_bc46cb68ad",
+      "name": "Unlocked Property",
+      "location": "Mombasa",
+      "createdAt": "2026-04-17T19:59:55.255Z",
+      "units": [
+        {
+          "id": "unit_c88c1e326d",
+          "name": "B1",
+          "occupied": false
+        }
+      ]
+    },
+    {
+      "id": "property_a2079e6bce",
+      "landlordId": "landlord_e068242ba4",
+      "name": "Sunset Apartments",
+      "location": "Nairobi",
+      "createdAt": "2026-04-17T20:09:02.863Z",
+      "units": [
+        {
+          "id": "unit_b2db1d7ef2",
+          "name": "A1",
+          "occupied": false
+        },
+        {
+          "id": "unit_9ecf4e5e01",
+          "name": "A2",
+          "occupied": false
+        },
+        {
+          "id": "unit_ad7e896201",
+          "name": "B1",
+          "occupied": false
+        },
+        {
+          "id": "unit_95f106e78e",
+          "name": "B2",
+          "occupied": false
+        }
+      ],
+      "caretakerId": "caretaker_476c374a20"
+    },
+    {
+      "id": "property_e246591928",
+      "landlordId": "landlord_e068242ba4",
+      "name": "Tamani Homes",
+      "location": "Thika",
+      "createdAt": "2026-04-17T20:10:24.193Z",
+      "units": [
+        {
+          "id": "unit_143b1a4f21",
+          "name": "A",
+          "occupied": false
+        },
+        {
+          "id": "unit_89202ed8e9",
+          "name": "B",
+          "occupied": false
+        },
+        {
+          "id": "unit_1ed98e1385",
+          "name": "C",
+          "occupied": false
+        },
+        {
+          "id": "unit_55cc5111d7",
+          "name": "D",
+          "occupied": false
+        },
+        {
+          "id": "unit_adb3ead1bb",
+          "name": "E",
+          "occupied": false
+        },
+        {
+          "id": "unit_dc21b78590",
+          "name": "F",
+          "occupied": false
+        },
+        {
+          "id": "unit_0eadd386e3",
+          "name": "G",
+          "occupied": false
+        },
+        {
+          "id": "unit_cf4d80141b",
+          "name": "Z9",
+          "occupied": false,
+          "monthlyRent": 25000,
+          "waterRate": 500
+        }
+      ],
+      "caretakerId": "caretaker_476c374a20"
+    },
+    {
+      "id": "property_4d2062abed",
+      "landlordId": "landlord_e99110c636",
+      "name": "Green Court",
+      "location": "Nakuru",
+      "createdAt": "2026-04-17T20:36:48.637Z",
+      "units": [
+        {
+          "id": "unit_093f67d929",
+          "name": "A1",
+          "occupied": true,
+          "monthlyRent": 20000,
+          "waterRate": 450,
+          "tenantId": "tenant_d13ace7a3b"
+        },
+        {
+          "id": "unit_ddb3ce0c83",
+          "name": "A2",
+          "occupied": false,
+          "monthlyRent": 22000,
+          "waterRate": 500
+        }
+      ],
+      "caretakerId": "caretaker_8aa971713b"
+    },
+    {
+      "id": "property_352df8184d",
+      "landlordId": "landlord_80e34cf45a",
+      "name": "Blue Court",
+      "location": "Kisumu",
+      "createdAt": "2026-04-17T20:53:29.594Z",
+      "units": [
+        {
+          "id": "unit_002850aab3",
+          "name": "A1",
+          "occupied": true,
+          "monthlyRent": 18000,
+          "waterRate": 400,
+          "tenantId": "tenant_f858d3abdb"
+        }
+      ],
+      "caretakerId": "caretaker_3875a4ef3e"
+    },
+    {
+      "id": "property_5af5f93648",
+      "landlordId": "landlord_46081da3cb",
+      "name": "Blue Court",
+      "location": "Kisumu",
+      "createdAt": "2026-04-17T20:55:08.812Z",
+      "units": [
+        {
+          "id": "unit_93202ff33f",
+          "name": "A1",
+          "occupied": true,
+          "monthlyRent": 18000,
+          "waterRate": 400,
+          "tenantId": "tenant_65fb27e20a"
+        }
+      ],
+      "caretakerId": "caretaker_30b32ad2af"
+    },
+    {
+      "id": "property_263167270b",
+      "landlordId": "landlord_e068242ba4",
+      "name": "Jungle lady Apartment",
+      "location": "Rongai",
+      "createdAt": "2026-04-17T22:50:11.809Z",
+      "units": [
+        {
+          "id": "unit_f56296dd89",
+          "name": "Genesis",
+          "occupied": false,
+          "monthlyRent": 0,
+          "waterRate": 500
+        },
+        {
+          "id": "unit_3547df2b59",
+          "name": "Luke",
+          "occupied": false,
+          "monthlyRent": 0,
+          "waterRate": 500
+        },
+        {
+          "id": "unit_86b9fce4c6",
+          "name": "Revelation",
+          "occupied": false,
+          "monthlyRent": 0,
+          "waterRate": 500
+        },
+        {
+          "id": "unit_a52bfa2119",
+          "name": "Mathew",
+          "occupied": false,
+          "monthlyRent": 0,
+          "waterRate": 500
+        },
+        {
+          "id": "unit_9e1fc412b6",
+          "name": "Luke",
+          "occupied": false,
+          "monthlyRent": 0,
+          "waterRate": 500
+        },
+        {
+          "id": "unit_fcaa6aa966",
+          "name": "Exodus",
+          "occupied": false,
+          "monthlyRent": 0,
+          "waterRate": 500
+        }
+      ],
+      "caretakerId": "caretaker_476c374a20"
+    }
+  ],
+  "tenants": [
+    {
+      "id": "tenant_d13ace7a3b",
+      "landlordId": "landlord_e99110c636",
+      "propertyId": "property_4d2062abed",
+      "unitId": "unit_093f67d929",
+      "fullName": "Tenant One",
+      "idNumber": "",
+      "phone": "0711223344",
+      "email": "",
+      "rentDueDate": "5",
+      "leaseStart": "2026-04-17",
+      "leaseEnd": "",
+      "monthlyRent": 20000,
+      "balance": 15000,
+      "waterBalance": 1800,
+      "createdByRole": "caretaker",
+      "createdAt": "2026-04-17T20:36:48.697Z"
+    },
+    {
+      "id": "tenant_f858d3abdb",
+      "landlordId": "landlord_80e34cf45a",
+      "propertyId": "property_352df8184d",
+      "unitId": "unit_002850aab3",
+      "fullName": "Role Tenant",
+      "idNumber": "",
+      "phone": "0711000000",
+      "email": "tenant29912@rentflow.app",
+      "rentDueDate": "5",
+      "leaseStart": "2026-04-17",
+      "leaseEnd": "",
+      "monthlyRent": 18000,
+      "balance": 18000,
+      "waterBalance": 0,
+      "createdByRole": "caretaker",
+      "createdAt": "2026-04-17T20:53:29.607Z"
+    },
+    {
+      "id": "tenant_65fb27e20a",
+      "landlordId": "landlord_46081da3cb",
+      "propertyId": "property_5af5f93648",
+      "unitId": "unit_93202ff33f",
+      "fullName": "Role Tenant",
+      "idNumber": "",
+      "phone": "0711000000",
+      "email": "tenant72196@rentflow.app",
+      "password": "tenant123",
+      "role": "tenant",
+      "rentDueDate": "5",
+      "leaseStart": "2026-04-17",
+      "leaseEnd": "",
+      "monthlyRent": 18000,
+      "balance": 18000,
+      "waterBalance": 0,
+      "createdByRole": "caretaker",
+      "createdAt": "2026-04-17T20:55:08.828Z"
+    }
+  ],
+  "caretakers": [
+    {
+      "id": "caretaker_26b6f0e5c5",
+      "landlordId": "landlord_e068242ba4",
+      "propertyId": "property_a2079e6bce",
+      "fullName": "Peter Maina",
+      "phone": "0700112233",
+      "email": "caretaker@example.com",
+      "createdAt": "2026-04-17T20:10:52.486Z"
+    },
+    {
+      "id": "caretaker_476c374a20",
+      "landlordId": "landlord_e068242ba4",
+      "propertyId": "property_e246591928",
+      "fullName": "Samson Gallo",
+      "phone": "0700112233",
+      "email": "ghalo@example.com",
+      "createdAt": "2026-04-17T20:10:53.827Z",
+      "propertyIds": [
+        "property_e246591928",
+        "property_263167270b",
+        "property_a2079e6bce"
+      ]
+    },
+    {
+      "id": "caretaker_8aa971713b",
+      "landlordId": "landlord_e99110c636",
+      "propertyId": "property_4d2062abed",
+      "fullName": "Mary Care",
+      "phone": "0700123456",
+      "email": "caretaker96994@rentflow.app",
+      "password": "care1234",
+      "role": "caretaker",
+      "createdAt": "2026-04-17T20:36:48.660Z"
+    },
+    {
+      "id": "caretaker_3875a4ef3e",
+      "landlordId": "landlord_80e34cf45a",
+      "propertyId": "property_352df8184d",
+      "fullName": "Role Keeper",
+      "phone": "0700000000",
+      "email": "keeper29912@rentflow.app",
+      "password": "keep123",
+      "role": "caretaker",
+      "createdAt": "2026-04-17T20:53:29.599Z"
+    },
+    {
+      "id": "caretaker_30b32ad2af",
+      "landlordId": "landlord_46081da3cb",
+      "propertyId": "property_5af5f93648",
+      "fullName": "Role Keeper",
+      "phone": "0700000000",
+      "email": "keeper72196@rentflow.app",
+      "password": "keep123",
+      "role": "caretaker",
+      "createdAt": "2026-04-17T20:55:08.819Z"
+    }
+  ],
+  "payments": [
+    {
+      "id": "payment_d9745de18c",
+      "landlordId": "landlord_e99110c636",
+      "tenantId": "tenant_d13ace7a3b",
+      "amount": 5000,
+      "method": "MPesa",
+      "reference": "RFLOW123",
+      "receiptNumber": "RF-1776458208740",
+      "category": "rent",
+      "updatedByRole": "caretaker",
+      "updatedByName": "Mary Care",
+      "createdAt": "2026-04-17T20:36:48.740Z"
+    }
+  ],
+  "waterBills": [
+    {
+      "id": "water_569d08208a",
+      "landlordId": "landlord_e99110c636",
+      "tenantId": "tenant_d13ace7a3b",
+      "propertyId": "property_4d2062abed",
+      "unitId": "unit_093f67d929",
+      "month": "2026-04",
+      "amount": 1800,
+      "status": "pending",
+      "updatedByRole": "caretaker",
+      "updatedByName": "Mary Care",
+      "createdAt": "2026-04-17T20:36:48.731Z"
+    }
+  ],
+  "maintenanceIssues": [
+    {
+      "id": "issue_38648021c0",
+      "landlordId": "landlord_e99110c636",
+      "propertyId": "property_4d2062abed",
+      "title": "Fix kitchen sink",
+      "status": "open",
+      "createdByRole": "caretaker",
+      "createdByName": "Mary Care",
+      "createdAt": "2026-04-17T20:36:48.747Z"
+    }
+  ],
+  "notices": [
+    {
+      "id": "notice_cb36811e85",
+      "landlordId": "landlord_e99110c636",
+      "propertyId": "property_4d2062abed",
+      "title": "Water notice",
+      "message": "Water bill was updated today.",
+      "audience": "tenants",
+      "createdByRole": "caretaker",
+      "createdByName": "Mary Care",
+      "createdAt": "2026-04-17T20:36:48.753Z"
+    },
+    {
+      "id": "notice_29ce20e389",
+      "landlordId": "landlord_8abf1f8edc",
+      "propertyId": "property_a2079e6bce",
+      "title": "Rent reminder",
+      "message": "Rent is due on the 5th of every month.",
+      "audience": "tenants",
+      "createdByRole": "landlord",
+      "createdByName": "Demo Landlord4",
+      "createdAt": "2026-04-17T21:10:16.299Z"
+    }
+  ]
+}
