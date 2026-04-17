@@ -57,6 +57,27 @@ function setCaretakerPropertyIds(caretaker: Caretaker, propertyIds: string[]) {
   caretaker.propertyId = uniqueIds[0];
 }
 
+function removePropertyFromOtherCaretakers(
+  db: DatabaseShape,
+  landlordId: string,
+  propertyId: string,
+  keepCaretakerId?: string
+) {
+  db.caretakers.forEach((item) => {
+    if (item.landlordId !== landlordId || item.id === keepCaretakerId) {
+      return;
+    }
+
+    const currentPropertyIds = getCaretakerPropertyIds(item);
+    if (!currentPropertyIds.includes(propertyId)) {
+      return;
+    }
+
+    const remainingPropertyIds = currentPropertyIds.filter((id) => id !== propertyId);
+    setCaretakerPropertyIds(item, remainingPropertyIds);
+  });
+}
+
 function normalizeUnit(unit: Partial<PropertyUnit> & { id: string; name: string }): PropertyUnit {
   return {
     id: unit.id,
@@ -665,14 +686,7 @@ const assignCaretakerToProperty = (req: any, res: Response) => {
     return;
   }
 
-  const previousCaretaker = property.caretakerId
-    ? context.db.caretakers.find((item) => item.id === property.caretakerId && item.landlordId === req.params.landlordId)
-    : null;
-
-  if (previousCaretaker && previousCaretaker.id !== caretaker.id) {
-    const remainingPropertyIds = getCaretakerPropertyIds(previousCaretaker).filter((id) => id !== property.id);
-    setCaretakerPropertyIds(previousCaretaker, remainingPropertyIds);
-  }
+  removePropertyFromOtherCaretakers(context.db, req.params.landlordId, property.id, caretaker.id);
 
   setCaretakerPropertyIds(caretaker, [property.id, ...getCaretakerPropertyIds(caretaker)]);
   property.caretakerId = caretaker.id;
@@ -804,6 +818,7 @@ router.post('/landlords/:landlordId/caretakers', (req, res) => {
     createdAt: new Date().toISOString()
   };
 
+  removePropertyFromOtherCaretakers(context.db, req.params.landlordId, propertyId, caretaker.id);
   property.caretakerId = caretaker.id;
   context.db.caretakers.push(caretaker);
   writeDb(context.db);
@@ -889,6 +904,7 @@ router.put('/landlords/:landlordId/caretakers/:caretakerId', (req, res) => {
     caretaker.password = password;
   }
 
+  removePropertyFromOtherCaretakers(context.db, req.params.landlordId, propertyId, caretaker.id);
   setCaretakerPropertyIds(caretaker, nextPropertyIds);
   property.caretakerId = caretaker.id;
   writeDb(context.db);
