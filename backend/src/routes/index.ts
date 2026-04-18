@@ -78,6 +78,44 @@ function removePropertyFromOtherCaretakers(
   });
 }
 
+function reconcileCaretakerAssignments(db: DatabaseShape, landlordId: string) {
+  const landlordProperties = db.properties.filter((item) => item.landlordId === landlordId);
+  const validPropertyIds = new Set(landlordProperties.map((item) => item.id));
+  const propertyToCaretaker = new Map<string, string>();
+
+  landlordProperties.forEach((property) => {
+    if (property.caretakerId) {
+      propertyToCaretaker.set(property.id, property.caretakerId);
+    }
+  });
+
+  db.caretakers
+    .filter((item) => item.landlordId === landlordId)
+    .forEach((caretaker) => {
+      const candidateIds = getCaretakerPropertyIds(caretaker).filter((id) => validPropertyIds.has(id));
+
+      candidateIds.forEach((propertyId) => {
+        if (!propertyToCaretaker.has(propertyId)) {
+          propertyToCaretaker.set(propertyId, caretaker.id);
+        }
+      });
+    });
+
+  landlordProperties.forEach((property) => {
+    property.caretakerId = propertyToCaretaker.get(property.id);
+  });
+
+  db.caretakers
+    .filter((item) => item.landlordId === landlordId)
+    .forEach((caretaker) => {
+      const assignedPropertyIds = landlordProperties
+        .filter((property) => property.caretakerId === caretaker.id)
+        .map((property) => property.id);
+
+      setCaretakerPropertyIds(caretaker, assignedPropertyIds);
+    });
+}
+
 function normalizeUnit(unit: Partial<PropertyUnit> & { id: string; name: string }): PropertyUnit {
   return {
     id: unit.id,
@@ -119,6 +157,8 @@ function parseUnitsInput(units?: string[] | string): PropertyUnit[] {
 function buildWorkspaceSnapshot(db: DatabaseShape, landlord: Landlord, actor: Actor) {
   const access = getAccessMeta(landlord);
   landlord.subscriptionStatus = access.status;
+
+  reconcileCaretakerAssignments(db, landlord.id);
 
   const landlordProperties = db.properties
     .filter((item) => item.landlordId === landlord.id)
