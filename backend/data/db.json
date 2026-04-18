@@ -295,7 +295,7 @@
           "waterRate": 500
         }
       ],
-      "caretakerId": "caretaker_476c374a20"
+      "caretakerId": "caretaker_26b6f0e5c5"
     }
   ],
   "tenants": [
@@ -360,24 +360,26 @@
     {
       "id": "caretaker_26b6f0e5c5",
       "landlordId": "landlord_e068242ba4",
-      "propertyId": "property_a2079e6bce",
+      "propertyId": "property_263167270b",
       "fullName": "Peter Maina",
       "phone": "0700112233",
       "email": "caretaker@example.com",
-      "createdAt": "2026-04-17T20:10:52.486Z"
+      "createdAt": "2026-04-17T20:10:52.486Z",
+      "propertyIds": [
+        "property_263167270b"
+      ]
     },
     {
       "id": "caretaker_476c374a20",
       "landlordId": "landlord_e068242ba4",
-      "propertyId": "property_e246591928",
+      "propertyId": "property_a2079e6bce",
       "fullName": "Samson Gallo",
       "phone": "0700112233",
       "email": "ghalo@example.com",
       "createdAt": "2026-04-17T20:10:53.827Z",
       "propertyIds": [
-        "property_e246591928",
-        "property_263167270b",
-        "property_a2079e6bce"
+        "property_a2079e6bce",
+        "property_e246591928"
       ]
     },
     {
@@ -389,7 +391,10 @@
       "email": "caretaker96994@rentflow.app",
       "password": "care1234",
       "role": "caretaker",
-      "createdAt": "2026-04-17T20:36:48.660Z"
+      "createdAt": "2026-04-17T20:36:48.660Z",
+      "propertyIds": [
+        "property_4d2062abed"
+      ]
     },
     {
       "id": "caretaker_3875a4ef3e",
@@ -400,7 +405,10 @@
       "email": "keeper29912@rentflow.app",
       "password": "keep123",
       "role": "caretaker",
-      "createdAt": "2026-04-17T20:53:29.599Z"
+      "createdAt": "2026-04-17T20:53:29.599Z",
+      "propertyIds": [
+        "property_352df8184d"
+      ]
     },
     {
       "id": "caretaker_30b32ad2af",
@@ -411,7 +419,10 @@
       "email": "keeper72196@rentflow.app",
       "password": "keep123",
       "role": "caretaker",
-      "createdAt": "2026-04-17T20:55:08.819Z"
+      "createdAt": "2026-04-17T20:55:08.819Z",
+      "propertyIds": [
+        "property_5af5f93648"
+      ]
     }
   ],
   "payments": [
