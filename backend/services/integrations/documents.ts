@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { Response } from 'express';
-import { Landlord, Payment, Property, Tenant, WaterBill } from '../data/store';
+import { Landlord, Payment, Property, Tenant, WaterBill } from '../../models/store';
 
 const money = new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES' });
 

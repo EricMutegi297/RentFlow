@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt, { JwtPayload, SignOptions } from 'jsonwebtoken';
-import { UserRole } from '../data/store';
+import { UserRole } from '../models/store';
 
 export type AuthClaims = {
   sub: string;

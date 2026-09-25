@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AuthenticatedRequest } from '../auth/security';
-import { MaintenanceComment, MaintenanceIssue, Notice, NoticeDelivery, createId } from '../data/store';
+import { AuthenticatedRequest } from '../middleware/security';
+import { MaintenanceComment, MaintenanceIssue, Notice, NoticeDelivery, createId } from '../models/store';
 import {
   ensureUnlocked,
   getWorkspaceContext,
@@ -9,8 +9,8 @@ import {
   requirePropertyAccess,
   requireRole,
   sendWorkspace
-} from '../domain/workspace';
-import { nonEmpty, validationMessage } from '../domain/validation';
+} from '../services/domain/workspace';
+import { nonEmpty, validationMessage } from '../services/domain/validation';
 
 const router = Router({ mergeParams: true });
 

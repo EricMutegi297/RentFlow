@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Caretaker, Property } from '../data/store';
+import { Caretaker, Property } from '../models/store';
 import { createCaretakerSchema, transferCaretakerSchema, transferPropertyAssignment } from './caretakers';
 
 test('caretaker creation accepts blank legacy optional fields', () => {

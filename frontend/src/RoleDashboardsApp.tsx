@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertCircle, CheckCircle2, LoaderCircle, X } from 'lucide-react'
-import { ApiError, clearToken, apiRequest, downloadProtected, hasSessionMarker, markSessionPresent } from './lib/api'
+import { ApiError, clearToken, apiRequest, downloadProtected, hasSessionMarker, markSessionPresent } from './services/api'
 import type { HttpMethod, PlatformWorkspace, Workspace } from './types'
 import { AuthScreen, type AuthValues } from './features/AuthScreen'
 import { LandlordDashboard } from './features/landlord/LandlordDashboard'

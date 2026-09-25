@@ -1,6 +1,6 @@
 import { CalendarClock, DoorOpen, FileText } from 'lucide-react'
-import { EmptyState, SectionHeading } from '../../components/DashboardShell'
-import { currency, propertyName, shortDate } from '../../lib/format'
+import { EmptyState, SectionHeading } from '../../layouts/DashboardShell'
+import { currency, propertyName, shortDate } from '../../services/format'
 import type { Tenant, Workspace, WorkspaceAction } from '../../types'
 
 const leaseReferenceTime = Date.now()

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, FileUp, ShieldCheck } from 'lucide-react'
-import { apiRequest } from '../../lib/api'
+import { apiRequest } from '../../services/api'
 import type { Workspace } from '../../types'
 
 export function TenantProfileSetup({ workspace, onComplete }: { workspace: Workspace; onComplete: (workspace: Workspace) => void }) {

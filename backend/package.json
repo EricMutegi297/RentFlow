@@ -4,10 +4,10 @@
   "description": "RentFlow backend API",
   "main": "dist/index.js",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch server.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "tsx --test src/auth/security.test.ts src/domain/finance.test.ts src/routes/caretakers.test.ts"
+    "test": "tsx --test middleware/security.test.ts services/domain/finance.test.ts routes/caretakers.test.ts"
   },
   "keywords": [],
   "author": "",

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { BarChart3, Building2, FileText, LayoutDashboard, ReceiptText, UserRoundCheck, Users, Wrench } from 'lucide-react'
-import { DashboardShell } from '../../components/DashboardShell'
+import { DashboardShell } from '../../layouts/DashboardShell'
 import type { DownloadAction, Workspace, WorkspaceAction } from '../../types'
 import { FinanceView } from '../shared/FinanceView'
 import { OperationsView } from '../shared/OperationsView'

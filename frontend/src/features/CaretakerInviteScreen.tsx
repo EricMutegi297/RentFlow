@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react'
-import { apiRequest } from '../lib/api'
+import { apiRequest } from '../services/api'
 
 type InviteDetails = { name: string; firstName?: string; lastName?: string; username?: string; email: string; phone: string }
 type InviteValues = { firstName: string; lastName: string; username: string; fullName: string; phone: string; password: string; confirmPassword: string }

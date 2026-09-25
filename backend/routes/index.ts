@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { AuthenticatedRequest, requireAuth } from '../auth/security';
-import { sendCurrentWorkspace } from '../domain/workspace';
+import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
+import { sendCurrentWorkspace } from '../controllers/workspace';
 import authRoutes from './auth';
 import caretakerRoutes from './caretakers';
 import financeRoutes from './finance';
