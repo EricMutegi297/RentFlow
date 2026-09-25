@@ -1,0 +1,393 @@
+import { Response } from 'express';
+import {
+  AuditLog,
+  Caretaker,
+  DatabaseShape,
+  Landlord,
+  PropertyUnit,
+  Tenant,
+  UserRole,
+  createId,
+  readDb,
+  writeDb
+} from '../data/store';
+import { AuthClaims, AuthenticatedRequest } from '../auth/security';
+import { getAccessMeta } from '../utils/trial';
+
+export type WorkspaceRole = Exclude<UserRole, 'super_admin'>;
+export type Actor = {
+  id: string;
+  name: string;
+  role: WorkspaceRole;
+  landlordId: string;
+  propertyId?: string;
+  propertyIds?: string[];
+  profileComplete?: boolean;
+};
+
+export type WorkspaceContext = {
+  db: DatabaseShape;
+  landlord: Landlord;
+  actor: Actor;
+  access: ReturnType<typeof getAccessMeta>;
+};
+
+export const subscriptionPlans = [
+  { id: 'monthly', label: 'Monthly', amount: 1500, durationDays: 30 },
+  { id: 'quarterly', label: 'Quarterly', amount: 4000, durationDays: 90 },
+  { id: 'yearly', label: 'Yearly', amount: 14000, durationDays: 365 }
+] as const;
+
+export function sanitizeLandlord(landlord: Landlord) {
+  const { password: _password, mpesaConfig, ...safeLandlord } = landlord;
+  return {
+    ...safeLandlord,
+    mpesa: mpesaConfig
+      ? { configured: true, enabled: mpesaConfig.enabled, shortcode: mpesaConfig.shortcode, environment: mpesaConfig.environment }
+      : { configured: false, enabled: false },
+    access: getAccessMeta(landlord)
+  };
+}
+
+export function sanitizeCaretaker(caretaker: Caretaker) {
+  const { password: _password, ...safeCaretaker } = caretaker;
+  return safeCaretaker;
+}
+
+export function sanitizeTenant(tenant: Tenant) {
+  const { password: _password, ...safeTenant } = tenant;
+  return safeTenant;
+}
+
+export function getCaretakerPropertyIds(caretaker: Caretaker) {
+  const ids = Array.isArray(caretaker.propertyIds) ? caretaker.propertyIds.filter(Boolean) : [];
+  if (caretaker.propertyId && !ids.includes(caretaker.propertyId)) ids.unshift(caretaker.propertyId);
+  return [...new Set(ids)];
+}
+
+export function setCaretakerPropertyIds(caretaker: Caretaker, propertyIds: string[]) {
+  const ids = [...new Set(propertyIds.filter(Boolean))];
+  caretaker.propertyIds = ids;
+  caretaker.propertyId = ids[0];
+}
+
+export function normalizeUnit(unit: Partial<PropertyUnit> & { id: string; name: string }): PropertyUnit {
+  return {
+    id: unit.id,
+    name: unit.name,
+    occupied: Boolean(unit.occupied),
+    tenantId: unit.tenantId,
+    monthlyRent: Number(unit.monthlyRent || 0),
+    waterRate: Number(unit.waterRate || 500),
+    garbageFee: Number(unit.garbageFee || 0)
+  };
+}
+
+export function parseUnitsInput(units?: string[] | string): PropertyUnit[] {
+  const entries = Array.isArray(units)
+    ? units
+    : String(units || '').split(',').map((item) => item.trim()).filter(Boolean);
+
+  return entries.flatMap((entry) => {
+    const [name, rent, waterRate, garbageFee] = entry.split(':').map((item) => item.trim());
+    if (!name) return [];
+    return [{
+      id: createId('unit'),
+      name,
+      occupied: false,
+      monthlyRent: Number(rent || 0),
+      waterRate: Number(waterRate || 500),
+      garbageFee: Number(garbageFee || 0)
+    }];
+  });
+}
+
+function resolveActor(db: DatabaseShape, claims: AuthClaims): Actor | null {
+  if (claims.role === 'landlord') {
+    const landlord = db.landlords.find((item) => item.id === claims.sub && item.id === claims.landlordId);
+    return landlord ? { id: landlord.id, name: landlord.name, role: 'landlord', landlordId: landlord.id } : null;
+  }
+
+  if (claims.role === 'caretaker') {
+    const caretaker = db.caretakers.find((item) => item.id === claims.sub && item.landlordId === claims.landlordId);
+    if (!caretaker) return null;
+    const propertyIds = getCaretakerPropertyIds(caretaker);
+    return {
+      id: caretaker.id,
+      name: caretaker.fullName,
+      role: 'caretaker',
+      landlordId: caretaker.landlordId,
+      propertyId: propertyIds[0],
+      propertyIds
+    };
+  }
+
+  const tenant = db.tenants.find((item) => item.id === claims.sub && item.landlordId === claims.landlordId && item.status !== 'vacated');
+  return tenant ? {
+    id: tenant.id,
+    name: tenant.fullName,
+    role: 'tenant',
+    landlordId: tenant.landlordId,
+    propertyId: tenant.propertyId,
+    propertyIds: [tenant.propertyId]
+    , profileComplete: tenant.profileComplete === true
+  } : null;
+}
+
+export function getWorkspaceContext(req: AuthenticatedRequest, res: Response): WorkspaceContext | null {
+  if (!req.auth) {
+    res.status(401).json({ message: 'Sign in to continue.' });
+    return null;
+  }
+
+  const db = readDb();
+  const landlord = db.landlords.find((item) => item.id === req.auth?.landlordId);
+  const actor = resolveActor(db, req.auth);
+
+  if (!landlord || !actor) {
+    res.status(401).json({ message: 'This account is no longer available.' });
+    return null;
+  }
+
+  if (req.params.landlordId && req.params.landlordId !== landlord.id) {
+    res.status(403).json({ message: 'You cannot access another landlord workspace.' });
+    return null;
+  }
+
+  const access = getAccessMeta(landlord);
+  if (landlord.subscriptionStatus !== access.status) {
+    landlord.subscriptionStatus = access.status;
+    writeDb(db);
+  }
+
+  return { db, landlord, actor, access };
+}
+
+export function requireRole(context: WorkspaceContext, res: Response, roles: UserRole[]) {
+  if (!roles.includes(context.actor.role)) {
+    res.status(403).json({ message: 'You do not have permission to perform this action.' });
+    return false;
+  }
+  return true;
+}
+
+export function ensureUnlocked(context: WorkspaceContext, res: Response) {
+  if (!context.access.locked) return true;
+  res.status(403).json({ message: context.access.prompt, access: context.access });
+  return false;
+}
+
+export function canManageProperty(actor: Actor, propertyId: string) {
+  return actor.role === 'landlord' || (actor.role === 'caretaker' && actor.propertyIds?.includes(propertyId));
+}
+
+export function requirePropertyAccess(context: WorkspaceContext, res: Response, propertyId: string, allowTenant = false) {
+  const permitted = canManageProperty(context.actor, propertyId)
+    || (allowTenant && context.actor.role === 'tenant' && context.actor.propertyId === propertyId);
+
+  if (!permitted) {
+    res.status(403).json({ message: 'You can only manage records for your assigned property.' });
+    return false;
+  }
+  return true;
+}
+
+export function recordAudit(
+  db: DatabaseShape,
+  actor: Actor,
+  action: string,
+  entityType: string,
+  entityId: string,
+  details?: string
+) {
+  const event: AuditLog = {
+    id: createId('audit'),
+    landlordId: actor.landlordId,
+    actorId: actor.id,
+    actorRole: actor.role,
+    actorName: actor.name,
+    action,
+    entityType,
+    entityId,
+    details,
+    createdAt: new Date().toISOString()
+  };
+  db.auditLogs.push(event);
+  return event;
+}
+
+export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Actor) {
+  const access = getAccessMeta(landlord);
+  const tenantScope = actor.role === 'tenant'
+    ? db.tenants.find((tenant) => tenant.id === actor.id && tenant.landlordId === landlord.id)
+    : undefined;
+  const caretakerPropertyIds = actor.role === 'caretaker' ? actor.propertyIds || [] : [];
+  const landlordProperties = db.properties
+    .filter((property) => property.landlordId === landlord.id)
+    .map((property) => ({ ...property, units: property.units.map((unit) => normalizeUnit(unit)) }));
+  const properties = actor.role === 'caretaker'
+    ? landlordProperties.filter((property) => caretakerPropertyIds.includes(property.id))
+    : actor.role === 'tenant' && tenantScope
+      ? landlordProperties.filter((property) => property.id === tenantScope.propertyId).map((property) => ({
+          ...property,
+          units: property.units.filter((unit) => unit.id === tenantScope.unitId)
+        }))
+      : landlordProperties;
+  const propertyIds = properties.map((property) => property.id);
+  const tenants = db.tenants
+    .filter((tenant) => tenant.landlordId === landlord.id && propertyIds.includes(tenant.propertyId))
+    .filter((tenant) => actor.role !== 'tenant' || tenant.id === actor.id)
+    .map((tenant) => ({
+      ...tenant,
+      status: tenant.status || 'active' as const,
+      waterBalance: Number(tenant.waterBalance || 0),
+      garbageBalance: Number(tenant.garbageBalance || 0),
+      depositAmount: Number(tenant.depositAmount || 0),
+      depositBalance: Number(tenant.depositBalance ?? tenant.depositAmount ?? 0)
+    }));
+  const tenantIds = tenants.map((tenant) => tenant.id);
+  const payments = db.payments
+    .filter((payment) => payment.landlordId === landlord.id && tenantIds.includes(payment.tenantId))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const waterBills = db.waterBills
+    .filter((bill) => bill.landlordId === landlord.id && tenantIds.includes(bill.tenantId))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const garbageBills = db.garbageBills
+    .filter((bill) => bill.landlordId === landlord.id && tenantIds.includes(bill.tenantId))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const waterMeterReadings = db.waterMeterReadings
+    .filter((reading) => reading.landlordId === landlord.id && tenantIds.includes(reading.tenantId))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const maintenanceIssues = db.maintenanceIssues
+    .filter((issue) => issue.landlordId === landlord.id && propertyIds.includes(issue.propertyId))
+    .filter((issue) => actor.role !== 'tenant' || !issue.tenantId || issue.tenantId === actor.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const notices = db.notices
+    .filter((notice) => notice.landlordId === landlord.id
+      && (!notice.propertyId || propertyIds.includes(notice.propertyId))
+      && (actor.role !== 'tenant' || !notice.targetTenantIds?.length || notice.targetTenantIds.includes(actor.id)))
+    .map((notice) => ({
+      ...notice,
+      read: actor.role === 'tenant' ? Boolean(notice.readByTenantIds?.includes(actor.id)) : undefined
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const caretakers = db.caretakers.filter((caretaker) => {
+    if (caretaker.landlordId !== landlord.id) return false;
+    if (actor.role === 'landlord') return true;
+    if (actor.role === 'caretaker') return caretaker.id === actor.id;
+    return getCaretakerPropertyIds(caretaker).some((id) => propertyIds.includes(id));
+  });
+  const completedPayments = payments.filter((payment) => (payment.status || 'completed') === 'completed');
+  const totalUnits = properties.reduce((sum, property) => sum + property.units.length, 0);
+  const occupiedUnits = properties.reduce((sum, property) => sum + property.units.filter((unit) => unit.occupied).length, 0);
+  const currentMonth = new Date().toISOString().slice(0, 7);
+
+  return {
+    currentUser: actor,
+    landlord: sanitizeLandlord(landlord),
+    access,
+    summary: {
+      properties: properties.length,
+      units: totalUnits,
+      occupiedUnits,
+      occupancyRate: totalUnits ? Math.round((occupiedUnits / totalUnits) * 100) : 0,
+      tenants: tenants.filter((tenant) => tenant.status !== 'vacated').length,
+      caretakers: caretakers.length,
+      totalIncome: completedPayments.reduce((sum, payment) => sum + payment.amount, 0),
+      monthlyCollection: completedPayments.filter((payment) => payment.createdAt.startsWith(currentMonth)).reduce((sum, payment) => sum + payment.amount, 0),
+      arrears: tenants.filter((tenant) => tenant.status !== 'vacated').reduce((sum, tenant) => sum + Math.max(tenant.balance, 0), 0),
+      waterOutstanding: tenants.filter((tenant) => tenant.status !== 'vacated').reduce((sum, tenant) => sum + Math.max(tenant.waterBalance || 0, 0), 0),
+      garbageOutstanding: tenants.filter((tenant) => tenant.status !== 'vacated').reduce((sum, tenant) => sum + Math.max(tenant.garbageBalance || 0, 0), 0),
+      openMaintenance: maintenanceIssues.filter((issue) => issue.status !== 'resolved').length,
+      depositsHeld: tenants.filter((tenant) => tenant.status !== 'vacated').reduce((sum, tenant) => sum + Number(tenant.depositBalance || 0), 0)
+    },
+    properties,
+    tenants: tenants.map((tenant) => sanitizeTenant(tenant as Tenant)),
+    caretakers: caretakers.map(sanitizeCaretaker),
+    payments,
+    waterBills,
+    garbageBills,
+    waterMeterReadings,
+    maintenanceIssues,
+    notices,
+    auditLogs: actor.role === 'landlord'
+      ? db.auditLogs.filter((event) => event.landlordId === landlord.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 100)
+      : [],
+    subscriptionPayments: actor.role === 'landlord'
+      ? db.subscriptionPayments.filter((payment) => payment.landlordId === landlord.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      : [],
+    plans: subscriptionPlans,
+    paymentProvider: {
+      mode: process.env.MPESA_MODE || 'simulation',
+      configured: Boolean(process.env.MPESA_CONSUMER_KEY && process.env.MPESA_CONSUMER_SECRET && process.env.MPESA_PASSKEY),
+      currency: 'KES'
+    }
+  };
+}
+
+export function buildPlatformWorkspace(db: DatabaseShape, actor: { id: string; name: string; role: 'super_admin'; landlordId: 'platform' }) {
+      const activeLandlords = db.landlords.filter((landlord) => landlord.subscriptionStatus !== 'expired');
+      const activeTenants = db.tenants.filter((tenant) => tenant.status !== 'vacated');
+      const completedPayments = db.payments.filter((payment) => (payment.status || 'completed') === 'completed');
+      const units = db.properties.reduce((sum, property) => sum + property.units.length, 0);
+      const occupiedUnits = db.properties.reduce((sum, property) => sum + property.units.filter((unit) => unit.occupied).length, 0);
+      return {
+        currentUser: actor,
+        platform: {
+          name: 'RentFlow Platform',
+          access: { status: 'active' as const, locked: false, daysLeft: 0, prompt: 'Platform administration' }
+        },
+        summary: {
+          landlords: db.landlords.length,
+          activeLandlords: activeLandlords.length,
+          tenants: activeTenants.length,
+          properties: db.properties.length,
+          units,
+          occupiedUnits,
+          vacantUnits: Math.max(0, units - occupiedUnits),
+          occupancyRate: units ? Math.round((occupiedUnits / units) * 100) : 0,
+          collections: completedPayments.reduce((sum, payment) => sum + payment.amount, 0),
+          subscriptions: db.subscriptionPayments.filter((payment) => payment.status === 'completed').reduce((sum, payment) => sum + payment.amount, 0),
+          openMaintenance: db.maintenanceIssues.filter((issue) => issue.status !== 'resolved').length
+        },
+        landlords: db.landlords.map((landlord) => ({
+          id: landlord.id,
+          name: landlord.name,
+          email: landlord.email,
+          plan: landlord.plan,
+          subscriptionStatus: landlord.subscriptionStatus,
+          createdAt: landlord.createdAt,
+          properties: db.properties.filter((property) => property.landlordId === landlord.id).length,
+          tenants: activeTenants.filter((tenant) => tenant.landlordId === landlord.id).length,
+          units: db.properties.filter((property) => property.landlordId === landlord.id).reduce((sum, property) => sum + property.units.length, 0)
+        })),
+        subscriptionPayments: db.subscriptionPayments.map((payment) => ({
+          id: payment.id,
+          landlordId: payment.landlordId,
+          plan: payment.plan,
+          amount: payment.amount,
+          status: payment.status,
+          createdAt: payment.createdAt
+        })),
+        recentActivity: db.auditLogs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20).map((event) => ({
+          id: event.id,
+          actorName: event.actorName,
+          actorRole: event.actorRole,
+          action: event.action,
+          entityType: event.entityType,
+          details: event.details,
+          createdAt: event.createdAt
+        }))
+      };
+}
+
+export function sendWorkspace(res: Response, context: WorkspaceContext, message: string, status = 200) {
+  writeDb(context.db);
+  res.status(status).json({ message, workspace: buildWorkspace(context.db, context.landlord, context.actor) });
+}
+
+export function sendCurrentWorkspace(req: AuthenticatedRequest, res: Response) {
+  const context = getWorkspaceContext(req, res);
+  if (!context) return;
+  res.json(buildWorkspace(context.db, context.landlord, context.actor));
+}

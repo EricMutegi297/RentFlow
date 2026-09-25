@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseShape } from '../data/store';
+import { calculateWaterCharge, completeMpesaTransaction, createCompletedPayment, createSubscriptionInvoice } from './finance';
+
+function database(): DatabaseShape {
+  return {
+    superAdmins: [],
+    landlords: [], properties: [], caretakers: [], payments: [], waterBills: [], garbageBills: [],
+    waterMeterReadings: [], maintenanceIssues: [], notices: [], auditLogs: [], mpesaTransactions: [], subscriptionPayments: [], subscriptionInvoices: [],
+    tenants: [{
+      id: 'tenant_1', landlordId: 'landlord_1', propertyId: 'property_1', unitId: 'unit_1', fullName: 'Tenant',
+      idNumber: '', phone: '0712345678', email: 'tenant@example.com', rentDueDate: '5', leaseStart: '2026-01-01',
+      leaseEnd: '', monthlyRent: 20000, balance: 20000, waterBalance: 1500, garbageBalance: 500,
+      createdByRole: 'landlord', createdAt: '2026-01-01T00:00:00.000Z', status: 'active'
+    }]
+  };
+}
+
+test('water charges use consumption multiplied by the configured rate', () => {
+  assert.deepEqual(calculateWaterCharge(120.5, 127, 80), { consumption: 6.5, amount: 520 });
+  assert.throws(() => calculateWaterCharge(130, 120, 80));
+});
+
+test('rent payment reduces only the rent balance', () => {
+  const db = database();
+  createCompletedPayment(db, {
+    landlordId: 'landlord_1', tenantId: 'tenant_1', amount: 5000, category: 'rent', method: 'Cash', reference: 'CASH-1',
+    provider: 'manual', updatedByRole: 'landlord', updatedByName: 'Owner'
+  });
+  assert.equal(db.tenants[0].balance, 15000);
+  assert.equal(db.tenants[0].waterBalance, 1500);
+  assert.equal(db.tenants[0].garbageBalance, 500);
+  assert.equal(db.payments[0].category, 'rent');
+});
+
+test('garbage payment reduces only the optional garbage balance', () => {
+  const db = database();
+  createCompletedPayment(db, {
+    landlordId: 'landlord_1', tenantId: 'tenant_1', amount: 300, category: 'garbage', method: 'M-Pesa', reference: 'MPESA-1',
+    provider: 'mpesa', updatedByRole: 'tenant', updatedByName: 'Tenant'
+  });
+
+  test('subscription payment stays pending until the provider callback', () => {
+    const db = database();
+    db.landlords.push({
+      id: 'landlord_1', name: 'Owner', email: 'owner@example.com', password: 'hash', role: 'landlord',
+      createdAt: '2026-01-01T00:00:00.000Z', trialEndsAt: '2026-12-31T00:00:00.000Z',
+      subscriptionStatus: 'trial', plan: 'free-trial'
+    });
+    const transaction = {
+      id: 'mpesa_1', landlordId: 'landlord_1', purpose: 'subscription' as const, plan: 'monthly' as const,
+      amount: 1500, phone: '254712345678', initiatedById: 'landlord_1', initiatedByRole: 'landlord' as const,
+      initiatedByName: 'Owner', checkoutRequestId: 'checkout_1', status: 'pending' as const,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    };
+    db.mpesaTransactions.push(transaction);
+    const { payment, invoice } = createSubscriptionInvoice(db, {
+      landlordId: 'landlord_1', plan: 'monthly', amount: 1500, phone: transaction.phone, transactionId: transaction.id
+    });
+    assert.equal(db.landlords[0].subscriptionStatus, 'trial');
+    assert.equal(payment.status, 'pending');
+    assert.equal(invoice.status, 'issued');
+    completeMpesaTransaction(db, transaction, 'QWERTY1');
+    assert.equal(db.landlords[0].subscriptionStatus, 'active');
+    assert.equal(payment.status, 'completed');
+    assert.equal(invoice.status, 'paid');
+  });
+  assert.equal(db.tenants[0].garbageBalance, 200);
+  assert.equal(db.tenants[0].balance, 20000);
+  assert.equal(db.tenants[0].waterBalance, 1500);
+});

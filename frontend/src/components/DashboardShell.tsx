@@ -1,0 +1,81 @@
+import type { ReactNode } from 'react'
+import { Building2, LogOut, RefreshCw } from 'lucide-react'
+import type { PlatformWorkspace, Workspace } from '../types'
+
+export type NavItem<T extends string> = {
+  id: T
+  label: string
+  icon: ReactNode
+}
+
+export function DashboardShell<T extends string>({
+  workspace,
+  active,
+  nav,
+  loading,
+  onNavigate,
+  onRefresh,
+  onLogout,
+  children,
+}: {
+  workspace: Workspace | PlatformWorkspace
+  active: T
+  nav: NavItem<T>[]
+  loading: boolean
+  onNavigate: (view: T) => void
+  onRefresh: () => void
+  onLogout: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className="dashboard-shell">
+      <aside className="sidebar">
+        <div className="brand-lockup">
+          <img src="/rentflow-logo.png" alt="" className="brand-mark" />
+          <div><strong>RentFlow</strong><span>Property operations</span></div>
+        </div>
+        <div className="workspace-identity">
+          <span className="avatar">{workspace.currentUser.name.slice(0, 1).toUpperCase()}</span>
+          <div><strong>{workspace.currentUser.name}</strong><span>{workspace.currentUser.role}</span></div>
+        </div>
+        <nav className="sidebar-nav" aria-label="Workspace navigation">
+          {nav.map((item) => (
+            <button key={item.id} className={active === item.id ? 'nav-button active' : 'nav-button'} onClick={() => onNavigate(item.id)}>
+              {item.icon}<span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-footer">
+          <button className="icon-text-button" onClick={onRefresh} disabled={loading}><RefreshCw size={17} /> Refresh</button>
+          <button className="icon-text-button" onClick={onLogout}><LogOut size={17} /> Sign out</button>
+        </div>
+      </aside>
+      <main className="workspace-main">
+        <header className="workspace-header">
+          <div>
+            <span className="eyebrow">{'landlord' in workspace ? workspace.landlord.name : workspace.platform.name}</span>
+            <h1>{nav.find((item) => item.id === active)?.label}</h1>
+          </div>
+          <div className="header-meta">
+            <span className={`status-badge ${'landlord' in workspace ? workspace.access.status : workspace.platform.access.status}`}>{'landlord' in workspace ? workspace.access.status : workspace.platform.access.status}</span>
+            <span className="plan-label"><Building2 size={16} /> {'landlord' in workspace ? workspace.landlord.plan : 'Platform control'}</span>
+          </div>
+        </header>
+        {('landlord' in workspace ? workspace.access : workspace.platform.access).locked && <div className="alert warning">{('landlord' in workspace ? workspace.access : workspace.platform.access).prompt}</div>}
+        {children}
+      </main>
+    </div>
+  )
+}
+
+export function Metric({ label, value, detail }: { label: string; value: string | number; detail?: string }) {
+  return <div className="metric"><span>{label}</span><strong>{value}</strong>{detail && <small>{detail}</small>}</div>
+}
+
+export function EmptyState({ children }: { children: ReactNode }) {
+  return <div className="empty-state">{children}</div>
+}
+
+export function SectionHeading({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
+  return <div className="section-heading"><div><h2>{title}</h2>{description && <p>{description}</p>}</div>{action}</div>
+}

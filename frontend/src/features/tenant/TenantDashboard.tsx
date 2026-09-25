@@ -1,0 +1,47 @@
+import { useState } from 'react'
+import { Bell, FileText, Home, LayoutDashboard, ReceiptText, Wrench } from 'lucide-react'
+import { DashboardShell, Metric, SectionHeading } from '../../components/DashboardShell'
+import { currency, propertyName, shortDate } from '../../lib/format'
+import type { DownloadAction, Workspace, WorkspaceAction } from '../../types'
+import { FinanceView } from '../shared/FinanceView'
+import { OperationsView } from '../shared/OperationsView'
+import { LeaseView } from '../shared/LeaseView'
+
+type View = 'home' | 'lease' | 'payments' | 'maintenance' | 'notices'
+const nav = [
+  { id: 'home' as const, label: 'My home', icon: <LayoutDashboard size={18} /> },
+  { id: 'lease' as const, label: 'My lease', icon: <FileText size={18} /> },
+  { id: 'payments' as const, label: 'Payments & bills', icon: <ReceiptText size={18} /> },
+  { id: 'maintenance' as const, label: 'Maintenance', icon: <Wrench size={18} /> },
+  { id: 'notices' as const, label: 'Notices', icon: <Bell size={18} /> },
+]
+
+export function TenantDashboard({ workspace, loading, onAction, onDownload, onRefresh, onLogout }: { workspace: Workspace; loading: boolean; onAction: WorkspaceAction; onDownload: DownloadAction; onRefresh: () => void; onLogout: () => void }) {
+  const [view, setView] = useState<View>('home')
+  const tenant = workspace.tenants[0]
+  const property = workspace.properties[0]
+  const unit = workspace.properties.find((item) => item.id === tenant?.propertyId)?.units.find((item) => item.id === tenant?.unitId) || property?.units[0]
+  const tenantPayments = workspace.payments
+    .filter((payment) => payment.tenantId === tenant?.id && (payment.status || 'completed') === 'completed')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const paymentMonths = Array.from(new Set(tenantPayments.map((payment) => payment.createdAt.slice(0, 7)))).slice(0, 6)
+  const monthlyPayments = paymentMonths.map((month) => ({
+    month,
+    amount: tenantPayments.filter((payment) => payment.createdAt.startsWith(month)).reduce((sum, payment) => sum + payment.amount, 0),
+    status: 'Paid'
+  }))
+  const nextDueDate = (() => {
+    const date = new Date()
+    const dueDay = Math.min(28, Math.max(1, Number(tenant?.rentDueDate || 5)))
+    if (date.getDate() >= dueDay) date.setMonth(date.getMonth() + 1)
+    date.setDate(dueDay)
+    return date
+  })()
+  return <DashboardShell workspace={workspace} active={view} nav={nav} loading={loading} onNavigate={setView} onRefresh={onRefresh} onLogout={onLogout}>
+    {view === 'home' && <div className="page-stack"><section className="metrics-grid compact"><Metric label="Monthly rent" value={currency.format(tenant?.monthlyRent || 0)} /><Metric label="Rent balance" value={currency.format(tenant?.balance || 0)} /><Metric label="Water balance" value={currency.format(tenant?.waterBalance || 0)} /><Metric label="Garbage balance" value={currency.format(tenant?.garbageBalance || 0)} /><Metric label="Deposit held" value={currency.format(tenant?.depositBalance || 0)} /><Metric label="My payment standing" value={(tenant?.balance || 0) + (tenant?.waterBalance || 0) + (tenant?.garbageBalance || 0) + (tenant?.depositBalance || 0) <= 0 ? 'Current' : 'Amount due'} detail="Only your account is shown" /></section><section className="split-grid"><div className="panel"><SectionHeading title="Current unit" /><dl className="detail-list"><div><dt>Unit</dt><dd>{unit?.name || '-'}</dd></div><div><dt>Monthly rent</dt><dd>{currency.format(tenant?.monthlyRent || 0)}</dd></div><div><dt>Outstanding</dt><dd>{currency.format((tenant?.balance || 0) + (tenant?.waterBalance || 0) + (tenant?.garbageBalance || 0))}</dd></div><div><dt>Next due date</dt><dd>{shortDate(nextDueDate.toISOString())}</dd></div><div><dt>Lease expires</dt><dd>{shortDate(tenant?.leaseEnd)}</dd></div></dl></div><div className="panel"><SectionHeading title="Lease details" /><dl className="detail-list"><div><dt>Property</dt><dd>{propertyName(workspace.properties, tenant?.propertyId || '')}</dd></div><div><dt>Lease period</dt><dd>{shortDate(tenant?.leaseStart)} to {shortDate(tenant?.leaseEnd)}</dd></div><div><dt>Water rate</dt><dd>{currency.format(unit?.waterRate || 0)} / unit</dd></div><div><dt>Maintenance requests</dt><dd>{workspace.maintenanceIssues.filter((issue) => issue.status !== 'resolved').length} active</dd></div><div><dt>Unread notices</dt><dd>{workspace.notices.filter((notice) => notice.read === false).length}</dd></div></dl></div></section><section className="panel"><SectionHeading title="Payment history" description="Only payments recorded against your account are shown." /><div className="table-wrap"><table className="data-table payment-history-table"><thead><tr><th>Month</th><th>Amount paid</th><th>Status</th></tr></thead><tbody>{monthlyPayments.map((payment) => <tr key={payment.month}><td>{new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' }).format(new Date(`${payment.month}-01T00:00:00`))}</td><td><strong>{currency.format(payment.amount)}</strong></td><td><span className="status-badge active">{payment.status}</span></td></tr>)}</tbody></table>{monthlyPayments.length === 0 && <span className="muted">Your payment history will appear here after a payment is recorded.</span>}</div></section><section className="panel"><SectionHeading title="Unit" /><div className="unit-summary"><Home size={22} /><div><strong>{property?.name} · {unit?.name}</strong><span>{property?.location}</span></div></div></section></div>}
+    {view === 'lease' && <LeaseView workspace={workspace} locked={workspace.access.locked} onAction={onAction} readOnly />}
+    {view === 'payments' && <FinanceView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onDownload={onDownload} />}
+    {view === 'maintenance' && <OperationsView workspace={workspace} locked={workspace.access.locked} onAction={onAction} mode="maintenance" />}
+    {view === 'notices' && <OperationsView workspace={workspace} locked={workspace.access.locked} onAction={onAction} mode="notices" />}
+  </DashboardShell>
+}

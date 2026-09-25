@@ -1,0 +1,12 @@
+{
+  "name": "RentFlow Property Operations",
+  "short_name": "RentFlow",
+  "description": "Secure property management for landlords, caretakers and tenants.",
+  "start_url": "/?auth=login",
+  "display": "standalone",
+  "background_color": "#f2f4f7",
+  "theme_color": "#182230",
+  "icons": [
+    { "src": "/rentflow-logo.png", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

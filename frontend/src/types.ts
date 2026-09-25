@@ -1,0 +1,240 @@
+export type UserRole = 'super_admin' | 'landlord' | 'caretaker' | 'tenant'
+export type PaymentCategory = 'rent' | 'water' | 'garbage' | 'deposit'
+export type HttpMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
+export type Access = {
+  status: 'trial' | 'active' | 'expired'
+  locked: boolean
+  daysLeft: number
+  prompt: string
+}
+
+export type CurrentUser = {
+  id: string
+  name: string
+  role: UserRole
+  landlordId: string
+  propertyId?: string
+  propertyIds?: string[]
+  profileComplete?: boolean
+}
+
+export type PropertyUnit = {
+  id: string
+  name: string
+  occupied: boolean
+  tenantId?: string
+  monthlyRent: number
+  waterRate: number
+  garbageFee: number
+}
+
+export type Property = {
+  id: string
+  name: string
+  location: string
+  caretakerId?: string
+  waterRate?: number
+  garbageFee?: number
+  units: PropertyUnit[]
+}
+
+export type Tenant = {
+  id: string
+  propertyId: string
+  unitId: string
+  fullName: string
+  firstName?: string
+  lastName?: string
+  username?: string
+  idNumber: string
+  phone: string
+  email: string
+  monthlyRent: number
+  balance: number
+  waterBalance: number
+  garbageBalance: number
+  depositAmount: number
+  depositBalance: number
+  rentDueDate: string
+  leaseStart: string
+  leaseEnd: string
+  leaseDocumentUrl?: string
+  status: 'active' | 'vacated'
+  accountActive?: boolean
+  vacatedAt?: string
+  profileComplete?: boolean
+  idDocumentUrl?: string
+  nextOfKinFirstName?: string
+  nextOfKinLastName?: string
+  nextOfKinPhone?: string
+  nextOfKinIdNumber?: string
+  nextOfKinRelationship?: string
+}
+
+export type Caretaker = {
+  id: string
+  firstName?: string
+  lastName?: string
+  username?: string
+  fullName: string
+  propertyId?: string
+  propertyIds?: string[]
+  phone: string
+  email: string
+}
+
+export type Payment = {
+  id: string
+  tenantId: string
+  amount: number
+  category: PaymentCategory
+  receiptNumber: string
+  method: string
+  reference: string
+  provider?: 'manual' | 'mpesa'
+  status?: 'pending' | 'completed' | 'failed'
+  createdAt: string
+}
+
+export type WaterBill = {
+  id: string
+  tenantId: string
+  amount: number
+  amountPaid?: number
+  month: string
+  status: 'pending' | 'paid'
+  previousReading?: number
+  currentReading?: number
+  consumption?: number
+  rate?: number
+  createdAt: string
+}
+
+export type GarbageBill = {
+  id: string
+  tenantId: string
+  amount: number
+  amountPaid?: number
+  month: string
+  status: 'pending' | 'paid'
+  createdAt: string
+}
+
+export type MaintenanceIssue = {
+  id: string
+  propertyId: string
+  tenantId?: string
+  title: string
+  description?: string
+  priority: 'low' | 'medium' | 'high' | 'urgent'
+  status: 'open' | 'in-progress' | 'resolved'
+  assignedCaretakerId?: string
+  createdByName: string
+  createdAt: string
+  comments: Array<{
+    id: string
+    authorName: string
+    authorRole: UserRole
+    message: string
+    createdAt: string
+  }>
+}
+
+export type Notice = {
+  id: string
+  propertyId?: string
+  title: string
+  message: string
+  createdByName: string
+  createdAt: string
+  read?: boolean
+  readByTenantIds?: string[]
+}
+
+export type Workspace = {
+  currentUser: CurrentUser
+  landlord: { id: string; name: string; email: string; plan: string; access: Access; subscriptionEndsAt?: string; mpesa?: { configured: boolean; enabled: boolean; shortcode?: string; environment?: string } }
+  access: Access
+  summary: {
+    properties: number
+    units: number
+    occupiedUnits: number
+    occupancyRate: number
+    tenants: number
+    caretakers: number
+    totalIncome: number
+    monthlyCollection: number
+    arrears: number
+    waterOutstanding: number
+    garbageOutstanding: number
+    openMaintenance: number
+    depositsHeld: number
+  }
+
+  properties: Property[]
+  tenants: Tenant[]
+  caretakers: Caretaker[]
+  payments: Payment[]
+  waterBills: WaterBill[]
+  garbageBills: GarbageBill[]
+  waterMeterReadings: Array<{
+    id: string
+    tenantId: string
+    month: string
+    previousReading: number
+    currentReading: number
+    consumption: number
+    rate: number
+    amount: number
+  }>
+  maintenanceIssues: MaintenanceIssue[]
+  notices: Notice[]
+  auditLogs: Array<{
+    id: string
+    actorName: string
+    actorRole: UserRole
+    action: string
+    entityType: string
+    details?: string
+    createdAt: string
+  }>
+  subscriptionPayments: Array<{
+    id: string
+    plan: string
+    amount: number
+    status: string
+    createdAt: string
+  }>
+  plans: Array<{ id: 'monthly' | 'quarterly' | 'yearly'; label: string; amount: number; durationDays: number }>
+  paymentProvider: { mode: string; configured: boolean; currency: string }
+}
+
+export type PlatformWorkspace = {
+  currentUser: { id: string; name: string; role: 'super_admin'; landlordId: 'platform' }
+  platform: { name: string; access: Access }
+  summary: {
+    landlords: number
+    activeLandlords: number
+    tenants: number
+    properties: number
+    units: number
+    occupiedUnits: number
+    vacantUnits: number
+    occupancyRate: number
+    collections: number
+    subscriptions: number
+    openMaintenance: number
+  }
+  landlords: Array<{ id: string; name: string; email: string; plan: string; subscriptionStatus: string; createdAt: string; properties: number; tenants: number; units: number }>
+  subscriptionPayments: Array<{ id: string; landlordId: string; plan: string; amount: number; status: string; createdAt: string }>
+  recentActivity: Array<{ id: string; actorName: string; actorRole: UserRole; action: string; entityType: string; details?: string; createdAt: string }>
+}
+
+export type WorkspaceAction = (
+  path: string,
+  body?: Record<string, unknown>,
+  method?: HttpMethod,
+) => Promise<boolean>
+
+export type DownloadAction = (path: string, filename: string) => Promise<void>
