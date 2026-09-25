@@ -1,0 +1,214 @@
+import {
+  DatabaseShape,
+  MpesaTransaction,
+  Payment,
+  SubscriptionPlan,
+  SubscriptionInvoice,
+  SubscriptionPayment,
+  createId,
+  createReceiptNumber
+} from '../data/store';
+import { addDays, planDurationDays } from '../utils/trial';
+
+export function calculateWaterCharge(previousReading: number, currentReading: number, rate: number) {
+  if (![previousReading, currentReading, rate].every(Number.isFinite)) {
+    throw new Error('Meter readings and rate must be valid numbers.');
+  }
+  if (previousReading < 0 || currentReading < previousReading || rate <= 0) {
+    throw new Error('Current reading must be at least the previous reading and the rate must be positive.');
+  }
+  const consumption = Number((currentReading - previousReading).toFixed(2));
+  return { consumption, amount: Number((consumption * rate).toFixed(2)) };
+}
+
+function applyWaterPayment(db: DatabaseShape, tenantId: string, amount: number) {
+  let remaining = amount;
+  const bills = db.waterBills
+    .filter((bill) => bill.tenantId === tenantId && bill.status !== 'paid')
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  bills.forEach((bill) => {
+    if (remaining <= 0) return;
+    const outstanding = Math.max(0, bill.amount - Number(bill.amountPaid || 0));
+    const applied = Math.min(outstanding, remaining);
+    bill.amountPaid = Number((Number(bill.amountPaid || 0) + applied).toFixed(2));
+    remaining = Number((remaining - applied).toFixed(2));
+    if (bill.amountPaid >= bill.amount) bill.status = 'paid';
+  });
+}
+
+function applyGarbagePayment(db: DatabaseShape, tenantId: string, amount: number) {
+  let remaining = amount;
+  db.garbageBills
+    .filter((bill) => bill.tenantId === tenantId && bill.status !== 'paid')
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .forEach((bill) => {
+      if (remaining <= 0) return;
+      const outstanding = Math.max(0, bill.amount - Number(bill.amountPaid || 0));
+      const applied = Math.min(outstanding, remaining);
+      bill.amountPaid = Number((Number(bill.amountPaid || 0) + applied).toFixed(2));
+      remaining = Number((remaining - applied).toFixed(2));
+      if (bill.amountPaid >= bill.amount) bill.status = 'paid';
+    });
+}
+
+export function createCompletedPayment(
+  db: DatabaseShape,
+  input: {
+    landlordId: string;
+    tenantId: string;
+    amount: number;
+    category: 'rent' | 'water' | 'garbage' | 'deposit';
+    method: string;
+    reference: string;
+    provider: 'manual' | 'mpesa';
+    updatedByRole: 'landlord' | 'caretaker' | 'tenant';
+    updatedByName: string;
+    phone?: string;
+    checkoutRequestId?: string;
+    paidByTenantId?: string;
+    paidByTenantName?: string;
+    receiptNumber?: string;
+  }
+) {
+  const tenant = db.tenants.find((item) => item.id === input.tenantId && item.landlordId === input.landlordId);
+  if (!tenant) throw new Error('Tenant was not found for this payment.');
+  const payment: Payment = {
+    id: createId('payment'),
+    landlordId: input.landlordId,
+    tenantId: input.tenantId,
+    amount: input.amount,
+    method: input.method,
+    reference: input.reference,
+    receiptNumber: input.receiptNumber || createReceiptNumber(),
+    category: input.category,
+    status: 'completed',
+    provider: input.provider,
+    phone: input.phone,
+    checkoutRequestId: input.checkoutRequestId,
+    paidByTenantId: input.paidByTenantId,
+    paidByTenantName: input.paidByTenantName,
+    updatedByRole: input.updatedByRole,
+    updatedByName: input.updatedByName,
+    createdAt: new Date().toISOString()
+  };
+  if (input.category === 'water') {
+    tenant.waterBalance = Number(Math.max(0, (tenant.waterBalance || 0) - input.amount).toFixed(2));
+    applyWaterPayment(db, tenant.id, input.amount);
+  } else if (input.category === 'garbage') {
+    tenant.garbageBalance = Number(Math.max(0, (tenant.garbageBalance || 0) - input.amount).toFixed(2));
+    applyGarbagePayment(db, tenant.id, input.amount);
+  } else if (input.category === 'deposit') {
+    tenant.depositBalance = Number(Math.max(0, (tenant.depositBalance || 0) - input.amount).toFixed(2));
+  } else {
+    tenant.balance = Number(Math.max(0, tenant.balance - input.amount).toFixed(2));
+  }
+  db.payments.push(payment);
+  return payment;
+}
+
+export function activateSubscription(db: DatabaseShape, landlordId: string, plan: Exclude<SubscriptionPlan, 'free-trial'>) {
+  const landlord = db.landlords.find((item) => item.id === landlordId);
+  if (!landlord) throw new Error('Landlord account not found.');
+  const baseDate = landlord.subscriptionEndsAt && new Date(landlord.subscriptionEndsAt) > new Date()
+    ? new Date(landlord.subscriptionEndsAt)
+    : new Date();
+  landlord.plan = plan;
+  landlord.subscriptionStatus = 'active';
+  landlord.subscriptionEndsAt = addDays(baseDate, planDurationDays(plan)).toISOString();
+  return landlord;
+}
+
+export function completeMpesaTransaction(db: DatabaseShape, transaction: MpesaTransaction, receiptNumber: string) {
+  if (transaction.status === 'completed' || transaction.status === 'failed') return;
+  transaction.status = 'completed';
+  transaction.receiptNumber = receiptNumber;
+  transaction.completedAt = new Date().toISOString();
+
+  if (transaction.purpose === 'subscription' && transaction.plan && transaction.plan !== 'free-trial') {
+    activateSubscription(db, transaction.landlordId, transaction.plan);
+    const subscription = db.subscriptionPayments.find((item) => item.transactionId === transaction.id);
+    if (subscription) {
+      subscription.status = 'completed';
+      const invoice = db.subscriptionInvoices.find((item) => item.id === subscription.invoiceId);
+      if (invoice) {
+        invoice.status = 'paid';
+        invoice.paidAt = new Date().toISOString();
+        invoice.receiptNumber = receiptNumber;
+      }
+    }
+    return;
+  }
+
+  if (!transaction.tenantId) throw new Error('Payment transaction has no tenant.');
+  const categories = transaction.purpose === 'arrears'
+    ? (['rent', 'deposit', 'water', 'garbage'] as const)
+    : [transaction.purpose as 'rent' | 'water' | 'garbage' | 'deposit'];
+  let remaining = transaction.amount;
+  categories.forEach((category) => {
+    if (remaining <= 0) return;
+    const tenant = db.tenants.find((item) => item.id === transaction.tenantId);
+    if (!tenant) throw new Error('Payment transaction has no valid tenant.');
+    const balance = category === 'rent' ? tenant.balance
+      : category === 'deposit' ? Number(tenant.depositBalance || 0)
+        : category === 'water' ? Number(tenant.waterBalance || 0)
+          : Number(tenant.garbageBalance || 0);
+    const amount = Math.min(Math.max(0, balance), remaining);
+    if (amount <= 0) return;
+    createCompletedPayment(db, {
+      landlordId: transaction.landlordId,
+      tenantId: transaction.tenantId!,
+      amount,
+      category,
+      method: 'M-Pesa',
+      reference: receiptNumber,
+      receiptNumber,
+      provider: 'mpesa',
+      phone: transaction.phone,
+      checkoutRequestId: transaction.checkoutRequestId,
+      paidByTenantId: transaction.paidByTenantId,
+      paidByTenantName: transaction.paidByTenantName,
+      updatedByRole: transaction.initiatedByRole,
+      updatedByName: transaction.initiatedByName
+    });
+    remaining = Number((remaining - amount).toFixed(2));
+  });
+}
+
+export function createSubscriptionInvoice(
+  db: DatabaseShape,
+  input: {
+    landlordId: string;
+    plan: Exclude<SubscriptionPlan, 'free-trial'>;
+    amount: number;
+    phone: string;
+    transactionId: string;
+  }
+) {
+  const paymentId = createId('subscription');
+  const invoice: SubscriptionInvoice = {
+    id: createId('invoice'),
+    landlordId: input.landlordId,
+    paymentId,
+    plan: input.plan,
+    amount: input.amount,
+    currency: 'KES',
+    status: 'issued',
+    createdAt: new Date().toISOString()
+  };
+  const payment: SubscriptionPayment = {
+    id: paymentId,
+    landlordId: input.landlordId,
+    plan: input.plan,
+    amount: input.amount,
+    phone: input.phone,
+    provider: 'mpesa',
+    status: 'pending',
+    transactionId: input.transactionId,
+    invoiceId: invoice.id,
+    createdAt: invoice.createdAt
+  };
+  db.subscriptionInvoices.push(invoice);
+  db.subscriptionPayments.push(payment);
+  return { invoice, payment };
+}

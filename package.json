@@ -2,11 +2,21 @@
   "name": "rentflow-workspace",
   "private": true,
   "scripts": {
+    "start": "npm run dev",
     "dev": "concurrently \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",
     "dev:backend": "npm run dev --prefix backend",
-    "dev:frontend": "npm run dev --prefix frontend"
+    "dev:frontend": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix backend && npm run build --prefix frontend",
+    "start:prod": "concurrently \"npm run start --prefix backend\" \"npm run start:prod --prefix frontend\"",
+    "test": "npm run test --prefix backend",
+    "lint": "npm run lint --prefix frontend",
+    "check": "npm run test && npm run build && npm run lint"
   },
   "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
     "concurrently": "^9.2.1"
+  },
+  "dependencies": {
+    "nodemailer": "^10.0.10"
   }
 }

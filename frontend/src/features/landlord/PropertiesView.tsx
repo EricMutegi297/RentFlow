@@ -1,0 +1,126 @@
+import { useMemo, useState } from 'react'
+import { ArrowLeft, Building2, Edit3, Home, Plus, Save, Trash2, UserRoundCheck, X } from 'lucide-react'
+import { EmptyState, SectionHeading } from '../../components/DashboardShell'
+import { currency } from '../../lib/format'
+import type { Property, PropertyUnit, Workspace, WorkspaceAction } from '../../types'
+
+type PropertyForm = { name: string; location: string; unitsCount: string }
+type UnitForm = { propertyId: string; name: string; monthlyRent: string; waterRate: string; garbageFee: string }
+
+const emptyProperty: PropertyForm = { name: '', location: '', unitsCount: '' }
+const emptyUnit: UnitForm = { propertyId: '', name: '', monthlyRent: '', waterRate: '500', garbageFee: '0' }
+
+export function PropertiesView({ workspace, locked, onAction, onOpenCaretakers, caretakerMode = false }: { workspace: Workspace; locked: boolean; onAction: WorkspaceAction; onOpenCaretakers?: () => void; caretakerMode?: boolean }) {
+  const [propertyForm, setPropertyForm] = useState(emptyProperty)
+  const [editingProperty, setEditingProperty] = useState<string | null>(null)
+  const [unitForm, setUnitForm] = useState(emptyUnit)
+  const [editingUnit, setEditingUnit] = useState<{ propertyId: string; unitId: string } | null>(null)
+  const [showPropertyForm, setShowPropertyForm] = useState(false)
+  const [selectedUnitIds, setSelectedUnitIds] = useState<string[]>([])
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null)
+  const [detailPropertyId, setDetailPropertyId] = useState<string | null>(null)
+  const [bulkCharges, setBulkCharges] = useState({ monthlyRent: '', waterRate: '', garbageFee: '' })
+  const selectedProperty = useMemo(() => workspace.properties.find((item) => item.id === unitForm.propertyId), [unitForm.propertyId, workspace.properties])
+  const detailProperty = workspace.properties.find((item) => item.id === detailPropertyId)
+  const caretakerName = (property: Property) => workspace.caretakers.find((caretaker) => caretaker.id === property.caretakerId)?.fullName || 'Unassigned'
+
+  const startProperty = (property?: Property) => {
+    setEditingProperty(property?.id || null)
+    setPropertyForm(property ? { name: property.name, location: property.location, unitsCount: '' } : emptyProperty)
+    setShowPropertyForm(true)
+  }
+
+  const submitProperty = async () => {
+    const ok = await onAction(editingProperty ? `/properties/${editingProperty}` : '/properties', propertyForm, editingProperty ? 'PUT' : 'POST')
+    if (ok) { setShowPropertyForm(false); setEditingProperty(null); setPropertyForm(emptyProperty) }
+  }
+
+  const startUnit = (property: Property, unit?: PropertyUnit) => {
+    setEditingUnit(unit ? { propertyId: property.id, unitId: unit.id } : null)
+    setUnitForm(unit ? { propertyId: property.id, name: unit.name, monthlyRent: String(unit.monthlyRent), waterRate: String(unit.waterRate), garbageFee: String(unit.garbageFee || 0) } : { ...emptyUnit, propertyId: property.id })
+  }
+
+  const submitUnit = async () => {
+    if (!unitForm.propertyId) return
+    const path = editingUnit ? `/properties/${editingUnit.propertyId}/units/${editingUnit.unitId}` : `/properties/${unitForm.propertyId}/units`
+    const payload = caretakerMode && editingUnit ? { name: unitForm.name } : unitForm
+    const ok = await onAction(path, payload, editingUnit ? 'PUT' : 'POST')
+    if (ok) { setEditingUnit(null); setUnitForm(emptyUnit) }
+  }
+
+  const submitBulkCharges = async (propertyId: string) => {
+    const ok = await onAction(`/properties/${propertyId}/units/bulk-charges`, {
+      unitIds: selectedUnitIds,
+      monthlyRent: bulkCharges.monthlyRent || undefined,
+      waterRate: bulkCharges.waterRate || undefined,
+      garbageFee: bulkCharges.garbageFee || undefined
+    }, 'PATCH')
+    if (ok) {
+      setSelectedUnitIds([])
+      setBulkCharges({ monthlyRent: '', waterRate: '', garbageFee: '' })
+    }
+  }
+
+  return (
+    <div className="page-stack">
+      <section className="toolbar-band">
+        <div><span className="eyebrow">Portfolio structure</span><h2>{workspace.properties.length} properties · {workspace.summary.units} units</h2></div>
+        {!caretakerMode && <button className="primary-button" onClick={() => startProperty()} disabled={locked}><Plus size={17} /> Add property</button>}
+      </section>
+
+      {showPropertyForm && <section className="panel form-panel">
+        <SectionHeading title={editingProperty ? 'Edit property' : 'New property'} action={<button className="icon-button" title="Close" onClick={() => setShowPropertyForm(false)}><X size={18} /></button>} />
+        <div className="form-grid three-columns">
+          <label><span>Property name</span><input value={propertyForm.name} onChange={(event) => setPropertyForm({ ...propertyForm, name: event.target.value })} /></label>
+          <label><span>Location</span><input value={propertyForm.location} onChange={(event) => setPropertyForm({ ...propertyForm, location: event.target.value })} /></label>
+          {!editingProperty && <label><span>Number of units</span><input type="number" min="1" step="1" placeholder="e.g. 10" value={propertyForm.unitsCount} onChange={(event) => setPropertyForm({ ...propertyForm, unitsCount: event.target.value })} required /></label>}
+        </div>
+        <div className="form-actions"><button className="primary-button" onClick={() => void submitProperty()}><Save size={17} /> Save property</button></div>
+      </section>}
+
+      {unitForm.propertyId && <section className="panel form-panel">
+        <SectionHeading title={editingUnit ? 'Edit unit' : `Add unit to ${selectedProperty?.name || 'property'}`} action={<button className="icon-button" title="Close" onClick={() => { setEditingUnit(null); setUnitForm(emptyUnit) }}><X size={18} /></button>} />
+        <div className={caretakerMode ? 'form-grid' : 'form-grid four-columns'}>
+          <label><span>Unit name</span><input value={unitForm.name} onChange={(event) => setUnitForm({ ...unitForm, name: event.target.value })} /></label>
+          {!caretakerMode && <><label><span>Monthly rent</span><input type="number" min="0" value={unitForm.monthlyRent} onChange={(event) => setUnitForm({ ...unitForm, monthlyRent: event.target.value })} /></label>
+          <label><span>Apartment water rate</span><input type="number" min="0" value={unitForm.waterRate} onChange={(event) => setUnitForm({ ...unitForm, waterRate: event.target.value })} /></label>
+          <label><span>Apartment garbage fee</span><input type="number" min="0" value={unitForm.garbageFee} onChange={(event) => setUnitForm({ ...unitForm, garbageFee: event.target.value })} /></label></>}
+        </div>
+        <div className="form-actions"><button className="primary-button" onClick={() => void submitUnit()}><Save size={17} /> Save unit</button></div>
+      </section>}
+
+      {workspace.properties.length === 0 ? <EmptyState><Building2 size={28} /><strong>No properties yet</strong><span>Add the first property to begin.</span></EmptyState> : !detailProperty ? <section className="panel">
+        <SectionHeading title="Properties" description="Select a property to view its units and charges." />
+        <div className="table-wrap"><table className="data-table property-summary-table"><thead><tr><th>S/No</th><th>Property name</th><th>Location</th><th>No. of units</th><th>Vacant units</th><th>Leased units</th><th>Caretaker</th></tr></thead><tbody>
+          {workspace.properties.map((property, index) => {
+            const leasedUnits = property.units.filter((unit) => unit.occupied).length
+            return <tr key={property.id} className="clickable-row" tabIndex={0} onClick={() => setDetailPropertyId(property.id)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setDetailPropertyId(property.id) }}>
+              <td>{index + 1}</td><td><strong>{property.name}</strong></td><td>{property.location}</td><td>{property.units.length}</td><td><span className="status-badge vacant">{property.units.length - leasedUnits}</span></td><td><span className="status-badge occupied">{leasedUnits}</span></td><td>{caretakerName(property)}</td>
+            </tr>
+          })}
+        </tbody></table></div>
+      </section> : <section className="panel">
+        <SectionHeading title={detailProperty.name} description={`${detailProperty.location} · ${detailProperty.units.filter((unit) => unit.occupied).length}/${detailProperty.units.length} leased`} action={<div className="row-actions"><button className="secondary-button" onClick={() => setDetailPropertyId(null)}><ArrowLeft size={16} /> Back to properties</button>{!caretakerMode && <button className="primary-button" onClick={() => startUnit(detailProperty)} disabled={locked}><Plus size={16} /> Add unit</button>}</div>} />
+        {!caretakerMode && <div className="assignment-row"><UserRoundCheck size={17} /><span>Caretaker</span>{workspace.caretakers.length > 0 ? <select aria-label={`Caretaker for ${detailProperty.name}`} value={detailProperty.caretakerId || ''} onChange={(event) => void onAction(`/properties/${detailProperty.id}/assign-caretaker`, { caretakerId: event.target.value })} disabled={locked}><option value="">Unassigned</option>{workspace.caretakers.map((caretaker) => <option key={caretaker.id} value={caretaker.id}>{caretaker.fullName}</option>)}</select> : <span className="muted">No caretaker accounts yet.</span>}</div>}
+        <div className="table-wrap"><table className="data-table"><thead><tr><th>Unit</th><th>Status</th><th>Tenant</th><th>Monthly rent</th><th>Water rate</th><th>Garbage</th><th>Actions</th></tr></thead><tbody>
+          {detailProperty.units.map((unit) => <tr key={unit.id}><td><Home size={15} /> {unit.name}</td><td><span className={`status-badge ${unit.occupied ? 'occupied' : 'vacant'}`}>{unit.occupied ? 'Leased' : 'Vacant'}</span></td><td>{unit.tenantId ? workspace.tenants.find((tenant) => tenant.id === unit.tenantId)?.fullName || 'Tenant' : '—'}</td><td>{currency.format(unit.monthlyRent)}</td><td>{currency.format(unit.waterRate)}</td><td>{unit.garbageFee ? currency.format(unit.garbageFee) : 'Optional / off'}</td><td><div className="row-actions"><button className="icon-button" title={caretakerMode ? 'Rename unit' : 'Edit unit'} onClick={() => startUnit(detailProperty, unit)} disabled={locked}><Edit3 size={16} /></button>{!caretakerMode && <button className="icon-button danger" title="Delete unit" disabled={locked || unit.occupied} onClick={() => { if (window.confirm(`Delete unit ${unit.name}?`)) void onAction(`/properties/${detailProperty.id}/units/${unit.id}`, {}, 'DELETE') }}><Trash2 size={16} /></button>}</div></td></tr>)}
+          {detailProperty.units.length === 0 && <tr><td colSpan={7}>No units added.</td></tr>}
+        </tbody></table></div>
+      </section>} {false && workspace.properties.map((property) => (
+        <section className="panel" key={property.id}>
+          <SectionHeading title={property.name} description={`${property.location} · ${property.units.filter((unit) => unit.occupied).length}/${property.units.length} occupied`} action={<div className="row-actions">
+            {!caretakerMode && <button className="icon-button" title="Add unit" onClick={() => startUnit(property)} disabled={locked}><Plus size={17} /></button>}
+            {!caretakerMode && <button className="icon-button" title="Edit property" onClick={() => startProperty(property)} disabled={locked}><Edit3 size={17} /></button>}
+            {!caretakerMode && <button className="icon-button danger" title="Delete property" disabled={locked} onClick={() => { if (window.confirm(`Delete ${property.name}?`)) void onAction(`/properties/${property.id}`, {}, 'DELETE') }}><Trash2 size={17} /></button>}
+          </div>} />
+          {!caretakerMode && <div className="assignment-row"><UserRoundCheck size={17} /><span>Caretaker</span>{workspace.caretakers.length > 0 ? <select aria-label={`Caretaker for ${property.name}`} value={property.caretakerId || ''} onChange={(event) => void onAction(`/properties/${property.id}/assign-caretaker`, { caretakerId: event.target.value })} disabled={locked}><option value="">Unassigned</option>{workspace.caretakers.map((caretaker) => <option key={caretaker.id} value={caretaker.id}>{caretaker.fullName}</option>)}</select> : <><span className="muted">No caretaker accounts yet.</span><button className="secondary-button" onClick={onOpenCaretakers} disabled={locked}>Create caretaker</button></>}</div>}
+          <div className="table-wrap"><table className="data-table"><thead><tr><th>Unit</th><th>Status</th><th>Rent</th><th>Water rate</th><th>Garbage</th><th aria-label="Actions" /></tr></thead><tbody>
+            {property.units.map((unit) => <tr key={unit.id}><td>{caretakerMode ? <><Home size={15} /> {unit.name}</> : <label className="checkbox-label"><input type="checkbox" checked={selectedUnitIds.includes(unit.id)} onChange={() => { if (selectedPropertyId && selectedPropertyId !== property.id) setSelectedUnitIds([]); setSelectedPropertyId(property.id); setSelectedUnitIds((current) => current.includes(unit.id) ? current.filter((id) => id !== unit.id) : [...current, unit.id]) }} disabled={locked} /><Home size={15} /> {unit.name}</label>}</td><td><span className={`status-badge ${unit.occupied ? 'occupied' : 'vacant'}`}>{unit.occupied ? 'Occupied' : 'Vacant'}</span></td><td>{currency.format(unit.monthlyRent)}</td><td>{currency.format(unit.waterRate)}</td><td>{unit.garbageFee ? currency.format(unit.garbageFee) : 'Optional / off'}</td><td>{!caretakerMode && <div className="row-actions"><button className="icon-button" title="Edit unit" onClick={() => startUnit(property, unit)} disabled={locked}><Edit3 size={16} /></button><button className="icon-button danger" title="Delete unit" disabled={locked || unit.occupied} onClick={() => { if (window.confirm(`Delete unit ${unit.name}?`)) void onAction(`/properties/${property.id}/units/${unit.id}`, {}, 'DELETE') }}><Trash2 size={16} /></button></div>}</td></tr>)}
+            {property.units.length === 0 && <tr><td colSpan={6}>No units added.</td></tr>}
+          </tbody></table></div>
+          {!caretakerMode && selectedUnitIds.length > 0 && selectedPropertyId === property.id && <div className="panel form-panel"><SectionHeading title={`Set charges for ${selectedUnitIds.length} selected units`} description="Leave a field blank to keep its current value." /><div className="form-grid three-columns"><label><span>Monthly rent</span><input type="number" min="0" value={bulkCharges.monthlyRent} onChange={(event) => setBulkCharges({ ...bulkCharges, monthlyRent: event.target.value })} /></label><label><span>Water rate / unit</span><input type="number" min="0" value={bulkCharges.waterRate} onChange={(event) => setBulkCharges({ ...bulkCharges, waterRate: event.target.value })} /></label><label><span>Garbage fee</span><input type="number" min="0" value={bulkCharges.garbageFee} onChange={(event) => setBulkCharges({ ...bulkCharges, garbageFee: event.target.value })} /></label></div><div className="form-actions"><button className="primary-button" disabled={locked || (!bulkCharges.monthlyRent && !bulkCharges.waterRate && !bulkCharges.garbageFee)} onClick={() => void submitBulkCharges(property.id)}><Save size={17} /> Apply charges</button></div></div>}
+        </section>
+      ))}
+    </div>
+  )
+}

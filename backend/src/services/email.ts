@@ -1,0 +1,72 @@
+import nodemailer from 'nodemailer';
+
+function configured() {
+  return Boolean(
+    (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD)
+    || (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD)
+  );
+}
+
+function invitationUrl(token: string) {
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+  return `${frontendUrl.replace(/\/$/, '')}/?caretakerInvite=${encodeURIComponent(token)}`;
+}
+
+function resetUrl(token: string) {
+  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+  return `${frontendUrl.replace(/\/$/, '')}/?passwordReset=${encodeURIComponent(token)}`;
+}
+
+export async function sendPasswordReset(input: { email: string; name: string; token: string }) {
+  const url = resetUrl(input.token);
+  if (!configured()) return { delivered: false, url };
+  const gmailUser = process.env.GMAIL_USER;
+  const transporter = gmailUser
+    ? nodemailer.createTransport({ service: 'gmail', auth: { user: gmailUser, pass: process.env.GMAIL_APP_PASSWORD } })
+    : nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT || 587), secure: process.env.SMTP_SECURE === 'true', auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD } });
+  await transporter.sendMail({
+    from: process.env.EMAIL_FROM || gmailUser, to: input.email, subject: 'Reset your RentFlow password',
+    text: `Hello ${input.name},\n\nReset your RentFlow password here: ${url}\n\nThis link expires in 1 hour.`,
+    html: `<p>Hello ${input.name},</p><p><a href="${url}">Reset your RentFlow password</a></p><p>This link expires in 1 hour.</p>`
+  });
+  return { delivered: true, url };
+}
+
+export async function sendCaretakerInvitation(input: { email: string; name: string; token: string }) {
+  return sendInvitationEmail({ ...input, inviteType: 'caretaker', subject: 'Set up your RentFlow caretaker account', heading: 'Your RentFlow caretaker account is ready.' });
+}
+
+export async function sendTenantInvitation(input: { email: string; name: string; token: string }) {
+  return sendInvitationEmail({ ...input, inviteType: 'tenant', subject: 'Set up your RentFlow tenant account', heading: 'Your RentFlow tenant account is ready.' });
+}
+
+async function sendInvitationEmail(input: { email: string; name: string; token: string; inviteType: 'caretaker' | 'tenant'; subject: string; heading: string }) {
+  const url = `${invitationUrl(input.token)}&inviteType=${input.inviteType}`;
+  if (!configured()) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Email delivery is not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASSWORD and EMAIL_FROM.');
+    }
+    return { delivered: false, url };
+  }
+
+  const gmailUser = process.env.GMAIL_USER;
+  const transporter = gmailUser
+    ? nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user: gmailUser, pass: process.env.GMAIL_APP_PASSWORD }
+    })
+    : nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT || 587),
+      secure: process.env.SMTP_SECURE === 'true',
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+    });
+  await transporter.sendMail({
+    from: process.env.EMAIL_FROM || gmailUser,
+    to: input.email,
+    subject: input.subject,
+    text: `Hello ${input.name},\n\n${input.heading} Set your password and complete your profile here:\n${url}\n\nThis link expires in 24 hours and can only be used once.`,
+    html: `<p>Hello ${input.name},</p><p>${input.heading}</p><p><a href="${url}">Set your password and complete your profile</a></p><p>This link expires in 24 hours and can only be used once.</p>`
+  });
+  return { delivered: true, url };
+}
