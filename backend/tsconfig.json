@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["middleware", "models", "routes", "services", "utils", "server.ts", "server-app.ts"]
+  "include": ["middleware", "models", "routes", "scripts", "services", "utils", "server.ts", "server-app.ts"]
 }
