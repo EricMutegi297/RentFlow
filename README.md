@@ -45,13 +45,21 @@ frontend/src/
 
 2. Copy `backend/.env.example` to `backend/.env` and set a unique `JWT_SECRET`.
 
-3. Start both applications:
+3. Set `MONGODB_URI` to the MongoDB database URI. To import existing local JSON data before starting the API, run this once from the repository root:
+
+   ```powershell
+   npm run migrate:json --prefix backend
+   ```
+
+   The command imports `backend/data/db.json` into the typed MongoDB collections, retaining each string `id`. An optional first argument can specify another JSON file. The import is safe to rerun: matching IDs are updated and unrelated collection documents are left untouched.
+
+4. Start both applications:
 
    ```powershell
    npm start
    ```
 
-4. Open `http://localhost:5173`. The API health endpoint is `http://localhost:5100/api/health`.
+5. Open `http://localhost:5173`. The API health endpoint is `http://localhost:5100/api/health`.
 
 `npm start` and `npm run dev` both start development mode. Next.js Fast Refresh updates the browser when frontend files change, and the backend watcher restarts the API when backend source files change. Keep either command running while editing.
 

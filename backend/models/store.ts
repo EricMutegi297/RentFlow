@@ -1,8 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import mongoose, { Schema } from 'mongoose';
+import mongoose from 'mongoose';
 import { hashSync } from 'bcryptjs';
+import { MongoDatabaseRepository } from './mongo-database-repository';
 
 export type SubscriptionPlan = 'free-trial' | 'monthly' | 'quarterly' | 'yearly';
 export type AccessStatus = 'trial' | 'active' | 'expired';
@@ -333,11 +334,6 @@ export interface DatabaseShape {
 const dataDirectory = path.resolve(__dirname, '../data');
 const dbFilePath = path.join(dataDirectory, 'db.json');
 
-type PersistedState = {
-  key: string;
-  payload: DatabaseShape;
-};
-
 const defaultDb: DatabaseShape = {
   superAdmins: [],
   landlords: [],
@@ -356,39 +352,8 @@ const defaultDb: DatabaseShape = {
   subscriptionInvoices: []
 };
 
-const persistedStateSchema = new Schema<PersistedState>(
-  {
-    key: { type: String, required: true, unique: true },
-    payload: { type: Schema.Types.Mixed, required: true }
-  },
-  {
-    collection: 'app_state',
-    timestamps: true
-  }
-);
-
-const PersistedStateModel =
-  mongoose.models.PersistedState ||
-  mongoose.model<PersistedState>('PersistedState', persistedStateSchema);
-
-const mongoMirrorModels = {
-  landlords: mongoose.models.RentflowLandlord || mongoose.model('RentflowLandlord', new Schema({}, { strict: false, collection: 'landlords' })),
-  properties: mongoose.models.RentflowProperty || mongoose.model('RentflowProperty', new Schema({}, { strict: false, collection: 'properties' })),
-  tenants: mongoose.models.RentflowTenant || mongoose.model('RentflowTenant', new Schema({}, { strict: false, collection: 'tenants' })),
-  caretakers: mongoose.models.RentflowCaretaker || mongoose.model('RentflowCaretaker', new Schema({}, { strict: false, collection: 'caretakers' })),
-  payments: mongoose.models.RentflowPayment || mongoose.model('RentflowPayment', new Schema({}, { strict: false, collection: 'payments' })),
-  waterBills: mongoose.models.RentflowWaterBill || mongoose.model('RentflowWaterBill', new Schema({}, { strict: false, collection: 'waterBills' })),
-  garbageBills: mongoose.models.RentflowGarbageBill || mongoose.model('RentflowGarbageBill', new Schema({}, { strict: false, collection: 'garbageBills' })),
-  maintenanceIssues: mongoose.models.RentflowMaintenanceIssue || mongoose.model('RentflowMaintenanceIssue', new Schema({}, { strict: false, collection: 'maintenanceIssues' })),
-  notices: mongoose.models.RentflowNotice || mongoose.model('RentflowNotice', new Schema({}, { strict: false, collection: 'notices' })),
-  waterMeterReadings: mongoose.models.RentflowWaterMeterReading || mongoose.model('RentflowWaterMeterReading', new Schema({}, { strict: false, collection: 'waterMeterReadings' })),
-  auditLogs: mongoose.models.RentflowAuditLog || mongoose.model('RentflowAuditLog', new Schema({}, { strict: false, collection: 'auditLogs' })),
-  mpesaTransactions: mongoose.models.RentflowMpesaTransaction || mongoose.model('RentflowMpesaTransaction', new Schema({}, { strict: false, collection: 'mpesaTransactions' })),
-  subscriptionPayments: mongoose.models.RentflowSubscriptionPayment || mongoose.model('RentflowSubscriptionPayment', new Schema({}, { strict: false, collection: 'subscriptionPayments' })),
-  subscriptionInvoices: mongoose.models.RentflowSubscriptionInvoice || mongoose.model('RentflowSubscriptionInvoice', new Schema({}, { strict: false, collection: 'subscriptionInvoices' }))
-};
-
 let cachedDb: DatabaseShape | null = null;
+const mongoRepository = new MongoDatabaseRepository();
 
 function ensureStore() {
   if (!fs.existsSync(dataDirectory)) {
@@ -498,55 +463,12 @@ function readFileDb(): DatabaseShape {
   }
 }
 
-async function persistMirrorCollections(data: DatabaseShape) {
-  if (mongoose.connection.readyState !== 1) {
-    return;
-  }
-
-  for (const [key, model] of Object.entries(mongoMirrorModels) as Array<[keyof DatabaseShape, mongoose.Model<any>]>) {
-    await model.deleteMany({});
-    const records = (data[key] || []) as unknown as Record<string, unknown>[];
-
-    if (records.length > 0) {
-      await model.insertMany(records, { ordered: false });
-    }
-  }
-}
-
-async function readFromMirrorCollections(): Promise<DatabaseShape | null> {
-  if (mongoose.connection.readyState !== 1) {
-    return null;
-  }
-
-  const db = cloneDb(defaultDb);
-  let hasData = false;
-
-  for (const [key, model] of Object.entries(mongoMirrorModels) as Array<[keyof DatabaseShape, mongoose.Model<any>]>) {
-    const records = await model.find({}, { _id: 0, __v: 0 }).lean();
-    db[key] = records as never;
-
-    if (records.length > 0) {
-      hasData = true;
-    }
-  }
-
-  return hasData ? db : null;
-}
-
 async function persistToMongo(data: DatabaseShape) {
   if (mongoose.connection.readyState !== 1) {
     return;
   }
 
-  const cloned = cloneDb(data);
-
-  await PersistedStateModel.updateOne(
-    { key: 'primary' },
-    { $set: { payload: cloned } },
-    { upsert: true }
-  );
-
-  await persistMirrorCollections(cloned);
+  await mongoRepository.saveDatabaseShape(cloneDb(data));
 }
 
 export async function initializeStore() {
@@ -559,21 +481,21 @@ export async function initializeStore() {
       await mongoose.connect(mongoUri);
     }
 
-    const record = await PersistedStateModel.findOne({ key: 'primary' }).lean();
-
-    if (record?.payload) {
-      cachedDb = cloneDb(record.payload as DatabaseShape);
-    } else {
-      const mirroredData = await readFromMirrorCollections();
-      cachedDb = mirroredData || readFileDb();
-    }
+    const mongoData = await mongoRepository.loadDatabaseShape();
+    const hasMongoData = Object.values(mongoData).some((collection) => collection.length > 0);
+    cachedDb = cloneDb(hasMongoData ? mongoData : readFileDb());
 
     migrateSensitiveData(cachedDb);
 
     await persistToMongo(cachedDb);
-    fs.writeFileSync(dbFilePath, JSON.stringify(cachedDb, null, 2), 'utf-8');
+    if (process.env.NODE_ENV !== 'production') {
+      fs.writeFileSync(dbFilePath, JSON.stringify(cachedDb, null, 2), 'utf-8');
+    }
     console.log(`MongoDB connected: ${mongoUri}`);
   } catch (error) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(`MongoDB is required in production and could not be initialized: ${error instanceof Error ? error.message : String(error)}`);
+    }
     cachedDb = readFileDb();
     if (migrateSensitiveData(cachedDb)) {
       fs.writeFileSync(dbFilePath, JSON.stringify(cachedDb, null, 2), 'utf-8');
@@ -593,16 +515,22 @@ export function readDb(): DatabaseShape {
 export function writeDb(data: DatabaseShape) {
   const normalized = cloneDb(data);
   cachedDb = normalized;
-  ensureStore();
-  fs.writeFileSync(dbFilePath, JSON.stringify(normalized, null, 2), 'utf-8');
-  void persistToMongo(normalized);
+  if (process.env.NODE_ENV !== 'production') {
+    ensureStore();
+    fs.writeFileSync(dbFilePath, JSON.stringify(normalized, null, 2), 'utf-8');
+  }
+  void persistToMongo(normalized).catch((error: unknown) => {
+    console.error('Failed to persist database collections to MongoDB.', error);
+  });
 }
 
 export async function writeDbAndWait(data: DatabaseShape) {
   const normalized = cloneDb(data);
   cachedDb = normalized;
-  ensureStore();
-  fs.writeFileSync(dbFilePath, JSON.stringify(normalized, null, 2), 'utf-8');
+  if (process.env.NODE_ENV !== 'production') {
+    ensureStore();
+    fs.writeFileSync(dbFilePath, JSON.stringify(normalized, null, 2), 'utf-8');
+  }
   await persistToMongo(normalized);
 }
 

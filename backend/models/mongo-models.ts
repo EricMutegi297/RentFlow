@@ -1,0 +1,393 @@
+import { model, models, Schema } from 'mongoose';
+import type {
+  AuditLog,
+  Caretaker,
+  GarbageBill,
+  Landlord,
+  MaintenanceComment,
+  MaintenanceIssue,
+  MpesaTransaction,
+  Notice,
+  NoticeDelivery,
+  Payment,
+  Property,
+  PropertyUnit,
+  SubscriptionInvoice,
+  SubscriptionPayment,
+  SuperAdmin,
+  Tenant,
+  WaterBill,
+  WaterMeterReading
+} from './store';
+
+const schemaOptions = { strict: true, versionKey: false, timestamps: false } as const;
+const identity = { id: { type: String, required: true, trim: true, unique: true, index: true } };
+const userRoles = ['super_admin', 'landlord', 'caretaker', 'tenant'] as const;
+const subscriptionPlans = ['free-trial', 'monthly', 'quarterly', 'yearly'] as const;
+const transactionStatuses = ['pending', 'completed', 'failed', 'simulated'] as const;
+
+const superAdminSchema = new Schema<SuperAdmin>({
+  ...identity,
+  name: { type: String, required: true, trim: true },
+  username: { type: String, required: true, trim: true, lowercase: true },
+  email: { type: String, required: true, trim: true, lowercase: true },
+  password: { type: String, required: true },
+  role: { type: String, required: true, enum: ['super_admin'] },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+superAdminSchema.index({ email: 1 }, { unique: true });
+superAdminSchema.index({ username: 1 }, { unique: true });
+
+const mpesaConfigSchema = new Schema<NonNullable<Landlord['mpesaConfig']>>({
+  shortcode: { type: String, required: true, trim: true },
+  consumerKeyEncrypted: { type: String, required: true },
+  consumerSecretEncrypted: { type: String, required: true },
+  passkeyEncrypted: { type: String, required: true },
+  callbackUrl: { type: String, required: true },
+  environment: { type: String, required: true, enum: ['sandbox', 'production'] },
+  enabled: { type: Boolean, required: true },
+  updatedAt: { type: String, required: true }
+}, { ...schemaOptions, _id: false });
+
+const landlordSchema = new Schema<Landlord>({
+  ...identity,
+  name: { type: String, required: true, trim: true },
+  firstName: { type: String, trim: true },
+  lastName: { type: String, trim: true },
+  username: { type: String, trim: true, lowercase: true },
+  email: { type: String, required: true, trim: true, lowercase: true },
+  password: { type: String, required: true },
+  role: { type: String, required: true, enum: ['landlord'] },
+  createdAt: { type: String, required: true },
+  trialEndsAt: { type: String, required: true },
+  subscriptionStatus: { type: String, required: true, enum: ['trial', 'active', 'expired'] },
+  plan: { type: String, required: true, enum: subscriptionPlans },
+  subscriptionEndsAt: { type: String },
+  passwordResetTokenHash: { type: String },
+  passwordResetExpiresAt: { type: String },
+  mpesaConfig: { type: mpesaConfigSchema }
+}, schemaOptions);
+landlordSchema.index({ email: 1 }, { unique: true });
+landlordSchema.index({ username: 1 }, { unique: true, sparse: true });
+landlordSchema.index({ subscriptionStatus: 1, subscriptionEndsAt: 1 });
+
+const propertyUnitSchema = new Schema<PropertyUnit>({
+  id: { type: String, required: true, trim: true },
+  name: { type: String, required: true, trim: true },
+  occupied: { type: Boolean, required: true },
+  tenantId: { type: String },
+  monthlyRent: { type: Number, required: true, min: 0 },
+  waterRate: { type: Number, required: true, min: 0 },
+  garbageFee: { type: Number, min: 0 }
+}, { ...schemaOptions, _id: false });
+
+const propertySchema = new Schema<Property>({
+  ...identity,
+  landlordId: { type: String, required: true, index: true },
+  name: { type: String, required: true, trim: true },
+  location: { type: String, required: true, trim: true },
+  caretakerId: { type: String },
+  waterRate: { type: Number, min: 0 },
+  garbageFee: { type: Number, min: 0 },
+  createdAt: { type: String, required: true },
+  units: { type: [propertyUnitSchema], required: true, default: [] }
+}, schemaOptions);
+propertySchema.index({ landlordId: 1, name: 1 });
+propertySchema.index({ 'units.id': 1 }, { unique: true, sparse: true });
+
+const tenantSchema = new Schema<Tenant>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  propertyId: { type: String, required: true },
+  unitId: { type: String, required: true },
+  fullName: { type: String, required: true, trim: true },
+  firstName: { type: String, trim: true },
+  lastName: { type: String, trim: true },
+  idNumber: { type: String, required: true, trim: true },
+  phone: { type: String, required: true, trim: true },
+  email: { type: String, required: true, trim: true, lowercase: true },
+  username: { type: String, trim: true, lowercase: true },
+  password: { type: String },
+  role: { type: String, enum: ['tenant'] },
+  rentDueDate: { type: String, required: true },
+  leaseStart: { type: String, required: true },
+  leaseEnd: { type: String, required: true },
+  monthlyRent: { type: Number, required: true, min: 0 },
+  balance: { type: Number, required: true },
+  waterBalance: { type: Number, required: true },
+  waterFirstBillingExempt: { type: Boolean },
+  garbageBalance: { type: Number },
+  depositAmount: { type: Number, min: 0 },
+  depositBalance: { type: Number },
+  leaseDocumentUrl: { type: String },
+  status: { type: String, enum: ['active', 'vacated'] },
+  accountActive: { type: Boolean },
+  profileComplete: { type: Boolean },
+  idDocumentUrl: { type: String },
+  nextOfKinFirstName: { type: String },
+  nextOfKinLastName: { type: String },
+  nextOfKinPhone: { type: String },
+  nextOfKinIdNumber: { type: String },
+  nextOfKinRelationship: { type: String },
+  invitationTokenHash: { type: String },
+  invitationExpiresAt: { type: String },
+  passwordResetTokenHash: { type: String },
+  passwordResetExpiresAt: { type: String },
+  vacatedAt: { type: String },
+  createdByRole: { type: String, required: true, enum: userRoles },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+tenantSchema.index({ landlordId: 1, idNumber: 1 }, { unique: true });
+tenantSchema.index({ landlordId: 1, propertyId: 1, unitId: 1, status: 1 });
+tenantSchema.index({ email: 1 }, { sparse: true });
+tenantSchema.index({ username: 1 }, { unique: true, sparse: true });
+tenantSchema.index({ invitationTokenHash: 1 }, { sparse: true });
+tenantSchema.index({ passwordResetTokenHash: 1 }, { sparse: true });
+
+const caretakerSchema = new Schema<Caretaker>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  propertyId: { type: String },
+  propertyIds: { type: [String] },
+  firstName: { type: String, trim: true },
+  lastName: { type: String, trim: true },
+  fullName: { type: String, required: true, trim: true },
+  phone: { type: String, required: true, trim: true },
+  email: { type: String, required: true, trim: true, lowercase: true },
+  username: { type: String, trim: true, lowercase: true },
+  password: { type: String },
+  invitationTokenHash: { type: String },
+  invitationExpiresAt: { type: String },
+  passwordResetTokenHash: { type: String },
+  passwordResetExpiresAt: { type: String },
+  profileCompleted: { type: Boolean },
+  role: { type: String, required: true, enum: ['caretaker'] },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+caretakerSchema.index({ landlordId: 1, propertyId: 1 });
+caretakerSchema.index({ landlordId: 1, propertyIds: 1 });
+caretakerSchema.index({ username: 1 }, { unique: true, sparse: true });
+caretakerSchema.index({ invitationTokenHash: 1 }, { sparse: true });
+caretakerSchema.index({ passwordResetTokenHash: 1 }, { sparse: true });
+
+const paymentSchema = new Schema<Payment>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  tenantId: { type: String, required: true },
+  amount: { type: Number, required: true, min: 0 },
+  method: { type: String, required: true },
+  reference: { type: String, required: true },
+  receiptNumber: { type: String, required: true },
+  category: { type: String, required: true, enum: ['rent', 'water', 'garbage', 'deposit'] },
+  status: { type: String, enum: ['pending', 'completed', 'failed'] },
+  provider: { type: String, enum: ['manual', 'mpesa'] },
+  phone: { type: String },
+  checkoutRequestId: { type: String },
+  paidByTenantId: { type: String },
+  paidByTenantName: { type: String },
+  updatedByRole: { type: String, required: true, enum: userRoles },
+  updatedByName: { type: String, required: true },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+paymentSchema.index({ landlordId: 1, createdAt: -1 });
+paymentSchema.index({ tenantId: 1, createdAt: -1 });
+paymentSchema.index({ receiptNumber: 1 }, { sparse: true });
+paymentSchema.index({ checkoutRequestId: 1 }, { sparse: true });
+
+const waterBillSchema = new Schema<WaterBill>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  tenantId: { type: String, required: true },
+  propertyId: { type: String, required: true },
+  unitId: { type: String, required: true },
+  month: { type: String, required: true },
+  amount: { type: Number, required: true, min: 0 },
+  status: { type: String, required: true, enum: ['pending', 'paid'] },
+  amountPaid: { type: Number, min: 0 },
+  previousReading: { type: Number, min: 0 },
+  currentReading: { type: Number, min: 0 },
+  consumption: { type: Number, min: 0 },
+  rate: { type: Number, min: 0 },
+  meterReadingId: { type: String },
+  updatedByRole: { type: String, required: true, enum: userRoles },
+  updatedByName: { type: String, required: true },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+waterBillSchema.index({ tenantId: 1, month: 1 });
+waterBillSchema.index({ landlordId: 1, propertyId: 1, month: 1 });
+
+const garbageBillSchema = new Schema<GarbageBill>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  tenantId: { type: String, required: true },
+  propertyId: { type: String, required: true },
+  unitId: { type: String, required: true },
+  month: { type: String, required: true },
+  amount: { type: Number, required: true, min: 0 },
+  amountPaid: { type: Number, min: 0 },
+  status: { type: String, required: true, enum: ['pending', 'paid'] },
+  updatedByRole: { type: String, required: true, enum: userRoles },
+  updatedByName: { type: String, required: true },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+garbageBillSchema.index({ tenantId: 1, month: 1 });
+garbageBillSchema.index({ landlordId: 1, propertyId: 1, month: 1 });
+
+const maintenanceCommentSchema = new Schema<MaintenanceComment>({
+  id: { type: String, required: true },
+  authorId: { type: String, required: true },
+  authorRole: { type: String, required: true, enum: userRoles },
+  authorName: { type: String, required: true },
+  message: { type: String, required: true },
+  createdAt: { type: String, required: true }
+}, { ...schemaOptions, _id: false });
+
+const maintenanceIssueSchema = new Schema<MaintenanceIssue>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  propertyId: { type: String, required: true },
+  title: { type: String, required: true, trim: true },
+  description: { type: String },
+  status: { type: String, required: true, enum: ['open', 'in-progress', 'resolved'] },
+  priority: { type: String, enum: ['low', 'medium', 'high', 'urgent'] },
+  assignedCaretakerId: { type: String },
+  tenantId: { type: String },
+  comments: { type: [maintenanceCommentSchema] },
+  createdByRole: { type: String, required: true, enum: userRoles },
+  createdByName: { type: String, required: true },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+maintenanceIssueSchema.index({ propertyId: 1, status: 1, createdAt: -1 });
+maintenanceIssueSchema.index({ landlordId: 1, assignedCaretakerId: 1 });
+
+const noticeDeliverySchema = new Schema<NoticeDelivery>({
+  tenantId: { type: String, required: true },
+  status: { type: String, required: true, enum: ['pending', 'delivered', 'read'] },
+  deliveredAt: { type: String },
+  readAt: { type: String }
+}, { ...schemaOptions, _id: false });
+
+const noticeSchema = new Schema<Notice>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  propertyId: { type: String },
+  title: { type: String, required: true, trim: true },
+  message: { type: String, required: true },
+  audience: { type: String, required: true, enum: ['tenants'] },
+  targetTenantIds: { type: [String] },
+  delivery: { type: [noticeDeliverySchema] },
+  readByTenantIds: { type: [String] },
+  createdByRole: { type: String, required: true, enum: userRoles },
+  createdByName: { type: String, required: true },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+noticeSchema.index({ landlordId: 1, createdAt: -1 });
+noticeSchema.index({ targetTenantIds: 1, createdAt: -1 });
+
+const waterMeterReadingSchema = new Schema<WaterMeterReading>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  tenantId: { type: String, required: true },
+  propertyId: { type: String, required: true },
+  unitId: { type: String, required: true },
+  month: { type: String, required: true },
+  previousReading: { type: Number, required: true, min: 0 },
+  currentReading: { type: Number, required: true, min: 0 },
+  consumption: { type: Number, required: true, min: 0 },
+  rate: { type: Number, required: true, min: 0 },
+  amount: { type: Number, required: true, min: 0 },
+  recordedByRole: { type: String, required: true, enum: userRoles },
+  recordedByName: { type: String, required: true },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+waterMeterReadingSchema.index({ tenantId: 1, month: 1 });
+waterMeterReadingSchema.index({ propertyId: 1, unitId: 1, month: 1 });
+
+const auditLogSchema = new Schema<AuditLog>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  actorId: { type: String, required: true },
+  actorRole: { type: String, required: true, enum: userRoles },
+  actorName: { type: String, required: true },
+  action: { type: String, required: true },
+  entityType: { type: String, required: true },
+  entityId: { type: String, required: true },
+  details: { type: String },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+auditLogSchema.index({ landlordId: 1, createdAt: -1 });
+auditLogSchema.index({ entityType: 1, entityId: 1, createdAt: -1 });
+
+const mpesaTransactionSchema = new Schema<MpesaTransaction>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  tenantId: { type: String },
+  paidByTenantId: { type: String },
+  paidByTenantName: { type: String },
+  purpose: { type: String, required: true, enum: ['rent', 'water', 'garbage', 'deposit', 'arrears', 'subscription'] },
+  plan: { type: String, enum: subscriptionPlans },
+  amount: { type: Number, required: true, min: 0 },
+  phone: { type: String, required: true, trim: true },
+  initiatedById: { type: String, required: true },
+  initiatedByRole: { type: String, required: true, enum: ['landlord', 'caretaker', 'tenant'] },
+  initiatedByName: { type: String, required: true },
+  merchantRequestId: { type: String },
+  checkoutRequestId: { type: String },
+  receiptNumber: { type: String },
+  status: { type: String, required: true, enum: transactionStatuses },
+  resultDescription: { type: String },
+  createdAt: { type: String, required: true },
+  completedAt: { type: String }
+}, schemaOptions);
+mpesaTransactionSchema.index({ landlordId: 1, createdAt: -1 });
+mpesaTransactionSchema.index({ checkoutRequestId: 1 }, { unique: true, sparse: true });
+mpesaTransactionSchema.index({ merchantRequestId: 1 }, { sparse: true });
+mpesaTransactionSchema.index({ receiptNumber: 1 }, { sparse: true });
+
+const subscriptionPaymentSchema = new Schema<SubscriptionPayment>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  plan: { type: String, required: true, enum: ['monthly', 'quarterly', 'yearly'] },
+  amount: { type: Number, required: true, min: 0 },
+  phone: { type: String, required: true, trim: true },
+  provider: { type: String, required: true, enum: ['mpesa'] },
+  status: { type: String, required: true, enum: transactionStatuses },
+  transactionId: { type: String, required: true },
+  invoiceId: { type: String, required: true },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+subscriptionPaymentSchema.index({ transactionId: 1 }, { unique: true });
+subscriptionPaymentSchema.index({ invoiceId: 1 }, { unique: true });
+subscriptionPaymentSchema.index({ landlordId: 1, createdAt: -1 });
+
+const subscriptionInvoiceSchema = new Schema<SubscriptionInvoice>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  paymentId: { type: String, required: true },
+  plan: { type: String, required: true, enum: ['monthly', 'quarterly', 'yearly'] },
+  amount: { type: Number, required: true, min: 0 },
+  currency: { type: String, required: true, enum: ['KES'] },
+  status: { type: String, required: true, enum: ['issued', 'paid', 'failed', 'void'] },
+  createdAt: { type: String, required: true },
+  paidAt: { type: String },
+  receiptNumber: { type: String }
+}, schemaOptions);
+subscriptionInvoiceSchema.index({ paymentId: 1 }, { unique: true });
+subscriptionInvoiceSchema.index({ landlordId: 1, createdAt: -1 });
+subscriptionInvoiceSchema.index({ receiptNumber: 1 }, { sparse: true });
+
+export const SuperAdminModel = models.RentflowSuperAdmin || model<SuperAdmin>('RentflowSuperAdmin', superAdminSchema, 'superAdmins');
+export const LandlordModel = models.RentflowLandlord || model<Landlord>('RentflowLandlord', landlordSchema, 'landlords');
+export const PropertyModel = models.RentflowProperty || model<Property>('RentflowProperty', propertySchema, 'properties');
+export const TenantModel = models.RentflowTenant || model<Tenant>('RentflowTenant', tenantSchema, 'tenants');
+export const CaretakerModel = models.RentflowCaretaker || model<Caretaker>('RentflowCaretaker', caretakerSchema, 'caretakers');
+export const PaymentModel = models.RentflowPayment || model<Payment>('RentflowPayment', paymentSchema, 'payments');
+export const WaterBillModel = models.RentflowWaterBill || model<WaterBill>('RentflowWaterBill', waterBillSchema, 'waterBills');
+export const GarbageBillModel = models.RentflowGarbageBill || model<GarbageBill>('RentflowGarbageBill', garbageBillSchema, 'garbageBills');
+export const MaintenanceIssueModel = models.RentflowMaintenanceIssue || model<MaintenanceIssue>('RentflowMaintenanceIssue', maintenanceIssueSchema, 'maintenanceIssues');
+export const NoticeModel = models.RentflowNotice || model<Notice>('RentflowNotice', noticeSchema, 'notices');
+export const WaterMeterReadingModel = models.RentflowWaterMeterReading || model<WaterMeterReading>('RentflowWaterMeterReading', waterMeterReadingSchema, 'waterMeterReadings');
+export const AuditLogModel = models.RentflowAuditLog || model<AuditLog>('RentflowAuditLog', auditLogSchema, 'auditLogs');
+export const MpesaTransactionModel = models.RentflowMpesaTransaction || model<MpesaTransaction>('RentflowMpesaTransaction', mpesaTransactionSchema, 'mpesaTransactions');
+export const SubscriptionPaymentModel = models.RentflowSubscriptionPayment || model<SubscriptionPayment>('RentflowSubscriptionPayment', subscriptionPaymentSchema, 'subscriptionPayments');
+export const SubscriptionInvoiceModel = models.RentflowSubscriptionInvoice || model<SubscriptionInvoice>('RentflowSubscriptionInvoice', subscriptionInvoiceSchema, 'subscriptionInvoices');
