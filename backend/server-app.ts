@@ -4,7 +4,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import routes from './routes';
-import { initializeStore } from './data/store';
+import { initializeStore } from './models/store';
 
 const app = express();
 const PORT = Number(process.env.PORT || 5100);
@@ -71,12 +71,10 @@ app.use((error: Error & { status?: number; body?: unknown }, _req: Request, res:
   res.status(status).json({ message: error.message || 'Internal server error.' });
 });
 
-async function startServer() {
+export async function startServer() {
   await initializeStore();
 
   app.listen(PORT, () => {
     console.log(`RentFlow API running on http://localhost:${PORT}`);
   });
 }
-
-void startServer();

@@ -10,9 +10,9 @@ import {
   createId,
   readDb,
   writeDb
-} from '../data/store';
-import { AuthClaims, AuthenticatedRequest } from '../auth/security';
-import { getAccessMeta } from '../utils/trial';
+} from '../../models/store';
+import { AuthClaims, AuthenticatedRequest } from '../../middleware/security';
+import { getAccessMeta } from '../../utils/trial';
 
 export type WorkspaceRole = Exclude<UserRole, 'super_admin'>;
 export type Actor = {

@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Download, Droplets, FileText, Smartphone, Trash2, WalletCards } from 'lucide-react'
-import { EmptyState, SectionHeading } from '../../components/DashboardShell'
-import { currency, shortDate } from '../../lib/format'
-import { apiRequest } from '../../lib/api'
+import { EmptyState, SectionHeading } from '../../layouts/DashboardShell'
+import { currency, shortDate } from '../../services/format'
+import { apiRequest } from '../../services/api'
 import type { DownloadAction, PaymentCategory, Workspace, WorkspaceAction } from '../../types'
 
 const month = new Date().toISOString().slice(0, 7)

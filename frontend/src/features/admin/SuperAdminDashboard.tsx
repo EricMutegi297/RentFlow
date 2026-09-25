@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Activity, CreditCard, LayoutDashboard, Search, Users } from 'lucide-react'
-import { DashboardShell, Metric, SectionHeading } from '../../components/DashboardShell'
+import { DashboardShell, Metric, SectionHeading } from '../../layouts/DashboardShell'
 import type { PlatformWorkspace } from '../../types'
 
 type View = 'overview' | 'landlords' | 'subscriptions' | 'activity'

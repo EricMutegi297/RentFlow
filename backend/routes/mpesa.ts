@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { readDb, writeDb } from '../data/store';
-import { completeMpesaTransaction } from '../domain/finance';
+import { readDb, writeDb } from '../models/store';
+import { completeMpesaTransaction } from '../services/domain/finance';
 
 const router = Router();
 

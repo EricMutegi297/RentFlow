@@ -1,4 +1,4 @@
-import { AccessStatus, Landlord, SubscriptionPlan } from '../data/store';
+import { AccessStatus, Landlord, SubscriptionPlan } from '../models/store';
 
 export interface AccessMeta {
   status: AccessStatus;

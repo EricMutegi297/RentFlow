@@ -7,8 +7,8 @@ import {
   SubscriptionPayment,
   createId,
   createReceiptNumber
-} from '../data/store';
-import { addDays, planDurationDays } from '../utils/trial';
+} from '../../models/store';
+import { addDays, planDurationDays } from '../../utils/trial';
 
 export function calculateWaterCharge(previousReading: number, currentReading: number, rate: number) {
   if (![previousReading, currentReading, rate].every(Number.isFinite)) {

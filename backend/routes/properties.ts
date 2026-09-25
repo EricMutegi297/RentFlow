@@ -1,7 +1,7 @@
 import { Response, Router } from 'express';
 import { z } from 'zod';
-import { AuthenticatedRequest } from '../auth/security';
-import { createId } from '../data/store';
+import { AuthenticatedRequest } from '../middleware/security';
+import { createId } from '../models/store';
 import {
   ensureUnlocked,
   getCaretakerPropertyIds,
@@ -12,8 +12,8 @@ import {
   requireRole,
   sendWorkspace,
   setCaretakerPropertyIds
-} from '../domain/workspace';
-import { nonEmpty, optionalMoney, validationMessage } from '../domain/validation';
+} from '../services/domain/workspace';
+import { nonEmpty, optionalMoney, validationMessage } from '../services/domain/validation';
 
 const router = Router({ mergeParams: true });
 const propertySchema = z.object({

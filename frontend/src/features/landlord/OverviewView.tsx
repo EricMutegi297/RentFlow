@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Activity, BarChart3, Download, FileSpreadsheet, PieChart, Printer, Search, ShieldCheck, Smartphone, TrendingUp } from 'lucide-react'
-import { Metric, SectionHeading } from '../../components/DashboardShell'
-import { currency, propertyName, shortDate } from '../../lib/format'
+import { Metric, SectionHeading } from '../../layouts/DashboardShell'
+import { currency, propertyName, shortDate } from '../../services/format'
 import type { DownloadAction, Workspace, WorkspaceAction } from '../../types'
 
 export function OverviewView({ workspace, onAction }: { workspace: Workspace; onAction: WorkspaceAction }) {

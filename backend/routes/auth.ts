@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import crypto from 'crypto';
-import { createId, Landlord, readDb, writeDb } from '../data/store';
-import { AuthenticatedRequest, clearAccessCookie, createAccessToken, hashInvitationToken, hashPassword, requireAuth, setAccessCookie, verifyPassword } from '../auth/security';
+import { createId, Landlord, readDb, writeDb } from '../models/store';
+import { AuthenticatedRequest, clearAccessCookie, createAccessToken, hashInvitationToken, hashPassword, requireAuth, setAccessCookie, verifyPassword } from '../middleware/security';
 import { addDays } from '../utils/trial';
-import { buildPlatformWorkspace, buildWorkspace, getWorkspaceContext, recordAudit } from '../domain/workspace';
-import { email, validationMessage } from '../domain/validation';
-import { sendPasswordReset } from '../services/email';
+import { buildPlatformWorkspace, buildWorkspace, getWorkspaceContext, recordAudit } from '../services/domain/workspace';
+import { email, validationMessage } from '../services/domain/validation';
+import { sendPasswordReset } from '../services/integrations/email';
 
 const router = Router();
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseShape } from '../data/store';
+import { DatabaseShape } from '../../models/store';
 import { calculateWaterCharge, completeMpesaTransaction, createCompletedPayment, createSubscriptionInvoice } from './finance';
 
 function database(): DatabaseShape {

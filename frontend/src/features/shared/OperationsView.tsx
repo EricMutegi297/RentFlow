@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, Edit3, MessageSquare, Plus, Send, Trash2, Wrench } from 'lucide-react'
-import { EmptyState, SectionHeading } from '../../components/DashboardShell'
-import { propertyName, shortDate } from '../../lib/format'
+import { EmptyState, SectionHeading } from '../../layouts/DashboardShell'
+import { propertyName, shortDate } from '../../services/format'
 import type { MaintenanceIssue, Notice, Workspace, WorkspaceAction } from '../../types'
 
 export function OperationsView({ workspace, locked, onAction, mode = 'both' }: { workspace: Workspace; locked: boolean; onAction: WorkspaceAction; mode?: 'both' | 'maintenance' | 'notices' }) {

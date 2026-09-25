@@ -330,7 +330,7 @@ export interface DatabaseShape {
   subscriptionInvoices: SubscriptionInvoice[];
 }
 
-const dataDirectory = path.resolve(__dirname, '../../data');
+const dataDirectory = path.resolve(__dirname, '../data');
 const dbFilePath = path.join(dataDirectory, 'db.json');
 
 type PersistedState = {

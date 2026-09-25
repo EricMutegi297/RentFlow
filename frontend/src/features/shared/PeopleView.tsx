@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeftRight, Building2, Edit3, KeyRound, Plus, Printer, Save, Search, Trash2, UserMinus, Users, X } from 'lucide-react'
-import { EmptyState, SectionHeading } from '../../components/DashboardShell'
-import { currency, propertyName, shortDate } from '../../lib/format'
+import { EmptyState, SectionHeading } from '../../layouts/DashboardShell'
+import { currency, propertyName, shortDate } from '../../services/format'
 import type { Caretaker, Tenant, Workspace, WorkspaceAction } from '../../types'
 
 type TenantForm = {

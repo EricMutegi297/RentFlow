@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeft, Building2, Edit3, Home, Plus, Save, Trash2, UserRoundCheck, X } from 'lucide-react'
-import { EmptyState, SectionHeading } from '../../components/DashboardShell'
-import { currency } from '../../lib/format'
+import { EmptyState, SectionHeading } from '../../layouts/DashboardShell'
+import { currency } from '../../services/format'
 import type { Property, PropertyUnit, Workspace, WorkspaceAction } from '../../types'
 
 type PropertyForm = { name: string; location: string; unitsCount: string }

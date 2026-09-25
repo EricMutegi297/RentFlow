@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AuthenticatedRequest } from '../auth/security';
-import { GarbageBill, MpesaTransaction, WaterBill, WaterMeterReading, createId, writeDb } from '../data/store';
-import { calculateWaterCharge, completeMpesaTransaction, createCompletedPayment } from '../domain/finance';
+import { AuthenticatedRequest } from '../middleware/security';
+import { GarbageBill, MpesaTransaction, WaterBill, WaterMeterReading, createId, writeDb } from '../models/store';
+import { calculateWaterCharge, completeMpesaTransaction, createCompletedPayment } from '../services/domain/finance';
 import {
   ensureUnlocked,
   getWorkspaceContext,
@@ -10,10 +10,10 @@ import {
   requirePropertyAccess,
   requireRole,
   sendWorkspace
-} from '../domain/workspace';
-import { positiveMoney, validationMessage } from '../domain/validation';
-import { decryptMpesaSecret, encryptMpesaSecret, initiateStkPush, normalizeKenyanPhone } from '../services/mpesa';
-import { sendReceiptPdf, sendStatementPdf } from '../services/documents';
+} from '../services/domain/workspace';
+import { positiveMoney, validationMessage } from '../services/domain/validation';
+import { decryptMpesaSecret, encryptMpesaSecret, initiateStkPush, normalizeKenyanPhone } from '../services/integrations/mpesa';
+import { sendReceiptPdf, sendStatementPdf } from '../services/integrations/documents';
 
 const router = Router({ mergeParams: true });
 const paymentSchema = z.object({

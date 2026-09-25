@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AuthenticatedRequest } from '../auth/security';
-import { MpesaTransaction, createId } from '../data/store';
-import { createSubscriptionInvoice } from '../domain/finance';
-import { getWorkspaceContext, recordAudit, requireRole, sendWorkspace, subscriptionPlans } from '../domain/workspace';
-import { validationMessage } from '../domain/validation';
-import { initiateStkPush, normalizeKenyanPhone, platformMpesaConfig } from '../services/mpesa';
+import { AuthenticatedRequest } from '../middleware/security';
+import { MpesaTransaction, createId } from '../models/store';
+import { createSubscriptionInvoice } from '../services/domain/finance';
+import { getWorkspaceContext, recordAudit, requireRole, sendWorkspace, subscriptionPlans } from '../services/domain/workspace';
+import { validationMessage } from '../services/domain/validation';
+import { initiateStkPush, normalizeKenyanPhone, platformMpesaConfig } from '../services/integrations/mpesa';
 
 const router = Router({ mergeParams: true });
 

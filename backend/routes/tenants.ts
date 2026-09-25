@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import crypto from 'crypto';
-import { AuthenticatedRequest, hashInvitationToken, hashPassword } from '../auth/security';
-import { createId, Tenant } from '../data/store';
+import { AuthenticatedRequest, hashInvitationToken, hashPassword } from '../middleware/security';
+import { createId, Tenant } from '../models/store';
 import {
   ensureUnlocked,
   getWorkspaceContext,
@@ -10,9 +10,9 @@ import {
   requirePropertyAccess,
   requireRole,
   sendWorkspace
-} from '../domain/workspace';
-import { email, nonEmpty, optionalMoney, validationMessage } from '../domain/validation';
-import { sendTenantInvitation } from '../services/email';
+} from '../services/domain/workspace';
+import { email, nonEmpty, optionalMoney, validationMessage } from '../services/domain/validation';
+import { sendTenantInvitation } from '../services/integrations/email';
 
 const router = Router({ mergeParams: true });
 const tenantSchema = z.object({

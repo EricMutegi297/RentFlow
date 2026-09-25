@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AuthenticatedRequest, hashPassword } from '../auth/security';
+import { AuthenticatedRequest, hashPassword } from '../middleware/security';
 import crypto from 'crypto';
-import { hashInvitationToken } from '../auth/security';
-import { sendCaretakerInvitation } from '../services/email';
-import { Caretaker, createId, Property } from '../data/store';
+import { hashInvitationToken } from '../middleware/security';
+import { sendCaretakerInvitation } from '../services/integrations/email';
+import { Caretaker, createId, Property } from '../models/store';
 import {
   ensureUnlocked,
   getCaretakerPropertyIds,
@@ -13,8 +13,8 @@ import {
   requireRole,
   sendWorkspace,
   setCaretakerPropertyIds
-} from '../domain/workspace';
-import { email, nonEmpty, validationMessage } from '../domain/validation';
+} from '../services/domain/workspace';
+import { email, nonEmpty, validationMessage } from '../services/domain/validation';
 
 const router = Router({ mergeParams: true });
 const blankStringAsUndefined = <T extends z.ZodType>(schema: T) => z.preprocess(
