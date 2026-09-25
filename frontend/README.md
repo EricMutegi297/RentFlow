@@ -2,7 +2,7 @@
 
 RentFlow's frontend runs on Next.js with React and TypeScript.
 
-The application is organized into landlord, caretaker, tenant, and shared workflow modules under `src/features`. Signed API requests are centralized in `src/lib/api.ts`.
+The application is organized into landlord-admin, caretaker, tenant, and shared workflow modules under `src/features`. The landlord role is the workspace administrator, while `super_admin` is reserved for platform-wide administration. Signed API requests are centralized in `src/lib/api.ts`.
 
 ## Scripts
 

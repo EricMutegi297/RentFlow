@@ -8,6 +8,12 @@ export type NavItem<T extends string> = {
   icon: ReactNode
 }
 
+function roleLabel(role: Workspace['currentUser']['role'] | PlatformWorkspace['currentUser']['role']) {
+  if (role === 'landlord') return 'Admin · Landlord'
+  if (role === 'super_admin') return 'Super admin'
+  return role.charAt(0).toUpperCase() + role.slice(1)
+}
+
 export function DashboardShell<T extends string>({
   workspace,
   active,
@@ -36,7 +42,7 @@ export function DashboardShell<T extends string>({
         </div>
         <div className="workspace-identity">
           <span className="avatar">{workspace.currentUser.name.slice(0, 1).toUpperCase()}</span>
-          <div><strong>{workspace.currentUser.name}</strong><span>{workspace.currentUser.role}</span></div>
+          <div><strong>{workspace.currentUser.name}</strong><span>{roleLabel(workspace.currentUser.role)}</span></div>
         </div>
         <nav className="sidebar-nav" aria-label="Workspace navigation">
           {nav.map((item) => (

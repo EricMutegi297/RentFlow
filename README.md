@@ -1,6 +1,6 @@
 # RentFlow
 
-RentFlow is a role-based rental operations system for landlords, caretakers, and tenants. The current implementation uses Next.js, React, TypeScript, Express, and MongoDB with a local JSON fallback for development.
+RentFlow is a role-based rental operations system for landlord admins, caretakers, and tenants. The landlord account is the administrator of its own workspace; there is no separate workspace-admin role. A separate super-admin role is reserved for platform-wide administration. The current implementation uses Next.js, React, TypeScript, Express, and MongoDB with a local JSON fallback for development.
 
 ## Modules
 

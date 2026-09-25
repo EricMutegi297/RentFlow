@@ -169,7 +169,7 @@ export default function RoleDashboardsApp() {
           const data = await apiRequest<{ workspace: AppWorkspace }>('/auth/me')
           if (data.workspace.currentUser.id !== workspace.currentUser.id || data.workspace.currentUser.role !== workspace.currentUser.role) {
             setWorkspace(data.workspace)
-            setError(`The active session changed to ${data.workspace.currentUser.name} (${data.workspace.currentUser.role}). Sign in as a landlord to manage unit information.`)
+            setError(`The active session changed to ${data.workspace.currentUser.name} (${data.workspace.currentUser.role}). Sign in as the landlord admin to manage unit information.`)
             return false
           }
         } catch (sessionError) {
