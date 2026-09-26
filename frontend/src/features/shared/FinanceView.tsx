@@ -17,6 +17,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
   const [payment, setPayment] = useState({ tenantId: defaultTenant, amount: '', category: 'rent' as PaymentCategory, method: 'Bank transfer', reference: '', phone: '' })
   const [water, setWater] = useState({ tenantId: defaultTenant, month, currentReading: '', previousReading: '', rate: '' })
   const [garbage, setGarbage] = useState({ tenantId: defaultTenant, month, amount: '' })
+  const [invoice, setInvoice] = useState({ tenantId: defaultTenant, month, dueDate: `${month}-05` })
   const selectedTenant = useMemo(() => activeTenants.find((tenant) => tenant.id === payment.tenantId), [activeTenants, payment.tenantId])
   const selectedPayee = payees.find((tenant) => tenant.id === payment.tenantId)
   const totalArrears = payForOtherTenant
@@ -36,6 +37,13 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
     if (!payment.tenantId) return
     const result = await apiRequest<{ invoice: typeof preview }>(`/landlords/${workspace.landlord.id}/invoice-preview?tenantId=${encodeURIComponent(payment.tenantId)}`)
     setPreview(result.invoice)
+  }
+
+  const issueInvoice = async () => {
+    if (!invoice.tenantId) return
+    if (await onAction('/invoices', invoice)) {
+      setInvoice({ ...invoice, tenantId: invoice.tenantId })
+    }
   }
 
   const enablePayForOtherTenant = async () => {
@@ -90,8 +98,23 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
       </div><div className="form-actions"><button className="secondary-button" disabled={locked || !garbage.tenantId} onClick={() => void onAction('/garbage-bills', { ...garbage, amount: garbage.amount || undefined })}><Trash2 size={17} /> Post garbage fee</button></div></div>
     </section>}
 
+    {!tenantUser && <section className="panel form-panel"><SectionHeading title="Issue tenant invoice" description="Create one monthly invoice containing rent, water and garbage charges." /><div className="form-grid three-columns">
+      <label><span>Tenant</span><select value={invoice.tenantId} onChange={(event) => setInvoice({ ...invoice, tenantId: event.target.value })}><option value="">Select tenant</option>{activeTenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.fullName}</option>)}</select></label>
+      <label><span>Billing month</span><input type="month" value={invoice.month} onChange={(event) => setInvoice({ ...invoice, month: event.target.value, dueDate: `${event.target.value}-05` })} /></label>
+      <label><span>Due date</span><input type="date" value={invoice.dueDate} onChange={(event) => setInvoice({ ...invoice, dueDate: event.target.value })} /></label>
+    </div><div className="form-actions"><button className="secondary-button" disabled={locked || !invoice.tenantId} onClick={() => void issueInvoice()}><FileText size={17} /> Issue invoice</button></div></section>}
+
     <section className="panel"><SectionHeading title="Payment ledger" description="Every completed payment has a downloadable receipt." />
       {workspace.payments.length === 0 ? <EmptyState><FileText size={28} /><strong>No payments recorded</strong></EmptyState> : <div className="table-wrap"><table className="data-table"><thead><tr><th>Date</th><th>Tenant</th><th>Charge</th><th>Method</th><th>Reference</th><th>Amount</th><th>Receipt</th></tr></thead><tbody>{workspace.payments.map((item) => <tr key={item.id}><td>{shortDate(item.createdAt)}</td><td>{workspace.tenants.find((tenant) => tenant.id === item.tenantId)?.fullName || 'Tenant'}</td><td><span className="category-label">{item.category}</span></td><td>{item.method}</td><td>{item.reference}</td><td><strong>{currency.format(item.amount)}</strong></td><td><button className="icon-button" title="Download receipt" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/payments/${item.id}/receipt`, `${item.receiptNumber}.pdf`)}><Download size={17} /></button></td></tr>)}</tbody></table></div>}
+    </section>
+
+    <section className="split-grid">
+      <div className="panel"><SectionHeading title={tenantUser ? 'My invoices' : 'Tenant invoices'} description="Monthly charges are grouped into invoices for clearer billing." />
+        {workspace.tenantInvoices.length === 0 ? <EmptyState><FileText size={28} /><strong>No invoices issued</strong></EmptyState> : <div className="compact-list">{workspace.tenantInvoices.slice(0, 10).map((invoice) => <div className="compact-row" key={invoice.id}><div><strong>{invoice.number}</strong><span>{invoice.month} · Due {shortDate(invoice.dueDate)}</span></div><div><strong>{currency.format(invoice.total)}</strong><div className="inline-actions"><span className={`status-badge ${invoice.status}`}>{invoice.status}</span><button className="icon-button" title="Download invoice" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/invoices/${invoice.id}/pdf`, `${invoice.number}.pdf`)}><Download size={17} /></button></div></div></div>)}</div>}
+      </div>
+      <div className="panel"><SectionHeading title={tenantUser ? 'My account ledger' : 'Account ledger'} description="Balance is calculated from posted charges and credits." />
+        {workspace.ledgerEntries.length === 0 ? <EmptyState><WalletCards size={28} /><strong>No ledger entries</strong></EmptyState> : <div className="compact-list">{workspace.ledgerEntries.slice(0, 10).map((entry) => <div className="compact-row" key={entry.id}><div><strong>{entry.description}</strong><span>{shortDate(entry.occurredAt)} · {entry.category}</span></div><strong className={entry.credit > 0 ? 'text-success' : ''}>{entry.credit > 0 ? '-' : '+'}{currency.format(entry.credit > 0 ? entry.credit : entry.debit)}</strong></div>)}</div>}
+      </div>
     </section>
 
     <section className="split-grid">

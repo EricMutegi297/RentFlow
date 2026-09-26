@@ -53,17 +53,93 @@ frontend/src/
 
    The command imports `backend/data/db.json` into the typed MongoDB collections, retaining each string `id`. An optional first argument can specify another JSON file. The import is safe to rerun: matching IDs are updated and unrelated collection documents are left untouched.
 
-4. Start both applications:
+4. If existing payments or balances predate the ledger migration, backfill them once:
+
+   ```powershell
+   npm run backfill:ledger --prefix backend
+   ```
+
+5. Generate the current month's tenant invoices. This is safe to rerun because existing invoices are skipped:
+
+   ```powershell
+   npm run generate:invoices --prefix backend
+   ```
+
+   You can provide a specific month and due day:
+
+   ```powershell
+   npm run generate:invoices --prefix backend -- 2026-10 5
+   ```
+
+6. Start both applications:
 
    ```powershell
    npm start
    ```
 
-5. Open `http://localhost:5173`. The API health endpoint is `http://localhost:5100/api/health`.
+The automated notification engine can be run daily from a scheduler:
+
+```powershell
+npm run notifications:run --prefix backend
+```
+
+It creates idempotent in-app reminders for rent due in seven days, rent due today, three-day arrears, and leases expiring in 30 days. Email and SMS delivery are provider hooks controlled by `NOTIFICATION_EMAIL_ENABLED` and `NOTIFICATION_SMS_ENABLED`; WhatsApp remains reserved for a later provider integration.
+
+7. Open `http://localhost:5173`. The API health endpoint is `http://localhost:5100/api/health`.
 
 `npm start` and `npm run dev` both start development mode. Next.js Fast Refresh updates the browser when frontend files change, and the backend watcher restarts the API when backend source files change. Keep either command running while editing.
 
 To run the optimized production build locally, use `npm run build` followed by `npm run start:prod`. Development output is stored in `frontend/.next-dev`, separately from the production build in `frontend/.next`.
+
+## Production deployment: Vercel and Render
+
+The frontend and API deploy as separate services. The repository includes a Render Blueprint at [`render.yaml`](./render.yaml); Vercel automatically detects Next.js when its project root is set to `frontend`.
+
+### Vercel frontend
+
+1. Import this GitHub repository in Vercel and set **Root Directory** to `frontend`.
+2. Keep the framework as Next.js. Use `npm ci` for install and `npm run build` for build.
+3. Add the production environment variable `NEXT_PUBLIC_API_URL` with the API origin and `/api` suffix, for example `https://api.rentflow.com/api`. Do not include a trailing slash.
+4. Add the app’s production domain to Vercel and redeploy after changing environment variables.
+
+### Render API
+
+1. In Render, create a new Blueprint instance from this GitHub repository and select the root `render.yaml`.
+2. Provide the Blueprint’s prompted secret values. `MONGODB_URI` must point to a production MongoDB database; use a strong random `JWT_SECRET` and `DOCUMENT_DOWNLOAD_SIGNING_SECRET` (at least 32 characters each).
+3. Set `FRONTEND_URL` to the exact HTTPS origin of the Vercel app, without a path. Multiple origins may be comma-separated. Only these origins are allowed by production CORS.
+4. Set the Cloudinary credentials for production document storage. The API refuses to start in production with local document storage or incomplete Cloudinary configuration.
+5. Set a custom API domain such as `api.rentflow.com`, add it to Render, and configure its DNS as Render instructs. Render supplies `PORT` to the service; the Blueprint’s health check is `/api/health`.
+6. Configure Vercel’s `NEXT_PUBLIC_API_URL` to the final custom API URL and redeploy the frontend.
+
+Use app/API custom domains under the same registrable domain (for example `app.rentflow.com` and `api.rentflow.com`) so the browser’s secure session cookie works with the existing `SameSite=Lax` policy. Do not set `MPESA_MODE=live` until the Daraja credentials, callback URL, and production approval are ready. Email settings (`GMAIL_*` or `SMTP_*`) are optional until password-reset email delivery is enabled.
+
+The Render Blueprint does not contain credentials. Vercel/Render GitHub linking, DNS, production database creation, and secret entry must be completed in the respective provider dashboards; these require account access and values that should not be committed to the repository.
+
+### MongoDB Atlas production database
+
+1. Create a dedicated production Atlas project and a production cluster in a region close to the Render API region. Use a paid cluster tier that supports the backup and availability features required by your service; confirm current Atlas region/tier availability in the Atlas console.
+2. In **Database Access**, create a dedicated application database user with a unique strong password and only `readWrite` access to the RentFlow database (for example, `rentflow`). Do not use an Atlas organization/project owner account as the app user.
+3. In **Network Access**, add the Render API service's outbound IP addresses as exact `/32` entries (or the narrowest CIDR ranges Render explicitly lists for that service). Confirm the outbound addresses and their stability for the selected Render plan before configuring the allowlist. Do not use `0.0.0.0/0` as a production shortcut. If the Render plan cannot provide a sufficiently stable egress range, select an appropriate stable egress option before production.
+4. In Atlas, select **Connect → Drivers** and copy the SRV connection URI. Set the database path to the RentFlow database and keep TLS enabled, for example:
+
+   ```text
+   mongodb+srv://<app-user>:<URL-encoded-password>@<cluster-host>/rentflow?retryWrites=true&w=majority&appName=RentFlow
+   ```
+
+   URL-encode reserved characters in the username or password. Store the URI only as Render's secret `MONGODB_URI`; never commit it to `.env.example`, source control, tickets, or logs. The API now logs only a connection status, not the URI.
+5. Configure Atlas automated cloud backups/snapshots, retention, and point-in-time recovery where supported by the chosen cluster tier. Define a recovery-point objective and recovery-time objective, and periodically test restoring a backup to a separate database/cluster before relying on it.
+6. Before serving production traffic, deploy the backend with `NODE_ENV=production`, the Atlas `MONGODB_URI`, and the other Render secrets from the Blueprint. Atlas network access, user permissions, TLS connection, and API health should all be verified before switching the frontend to the production API.
+7. Provision the indexes declared in the Mongoose schemas once from a trusted environment using the same production URI:
+
+   ```powershell
+   npm run mongo:indexes --prefix backend
+   ```
+
+   This explicitly creates the schema indexes and fails if existing data conflicts with a unique index. Resolve any reported duplicate records deliberately before retrying; do not drop production data or indexes to work around the failure. Run this before first production traffic and again after intentional schema/index changes. Index creation may take time on populated collections.
+
+The application has schema indexes for unique identities and tenant/property lookups, financial history, billing, notices, maintenance, audit history, and M-Pesa transactions. Indexes are a query-performance and uniqueness control; application authorization must still enforce landlord/workspace isolation.
+
+On startup, legacy MongoDB records that are missing an application `id` are assigned their existing MongoDB `_id` as the application ID before collection synchronization. This preserves the existing record and prevents the sync from trying to insert a second user with the same unique email.
 
 ## M-Pesa
 

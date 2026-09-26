@@ -121,6 +121,31 @@ export type GarbageBill = {
   createdAt: string
 }
 
+export type LedgerEntry = {
+  id: string
+  tenantId: string
+  invoiceId?: string
+  paymentId?: string
+  type: string
+  category: string
+  description: string
+  debit: number
+  credit: number
+  occurredAt: string
+}
+
+export type TenantInvoice = {
+  id: string
+  tenantId: string
+  number: string
+  month: string
+  lines: Array<{ category: string; description: string; amount: number }>
+  total: number
+  dueDate: string
+  status: string
+  createdAt: string
+}
+
 export type MaintenanceIssue = {
   id: string
   propertyId: string
@@ -176,6 +201,8 @@ export type Workspace = {
   tenants: Tenant[]
   caretakers: Caretaker[]
   payments: Payment[]
+  ledgerEntries: LedgerEntry[]
+  tenantInvoices: TenantInvoice[]
   waterBills: WaterBill[]
   garbageBills: GarbageBill[]
   waterMeterReadings: Array<{

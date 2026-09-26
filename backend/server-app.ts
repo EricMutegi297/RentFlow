@@ -5,16 +5,23 @@ import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import routes from './routes';
 import { initializeStore } from './models/store';
+import { validateDocumentStorageConfig } from './services/integrations/document-storage';
 
 const app = express();
 const PORT = Number(process.env.PORT || 5100);
-const allowedOrigins = [
+const developmentOrigins = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:5174',
-  'http://127.0.0.1:5174',
-  ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : [])
+  'http://127.0.0.1:5174'
 ];
+const configuredOrigins = (process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const allowedOrigins = process.env.NODE_ENV === 'production'
+  ? configuredOrigins
+  : [...developmentOrigins, ...configuredOrigins];
 
 app.disable('x-powered-by');
 app.use(helmet());
@@ -72,6 +79,26 @@ app.use((error: Error & { status?: number; body?: unknown }, _req: Request, res:
 });
 
 export async function startServer() {
+  if (process.env.NODE_ENV === 'production') {
+    if (!process.env.MONGODB_URI?.trim()) {
+      throw new Error('MONGODB_URI must be configured in production.');
+    }
+    if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+      throw new Error('JWT_SECRET must contain at least 32 characters in production.');
+    }
+    if (configuredOrigins.length === 0 || configuredOrigins.some((origin) => {
+      try {
+        const parsed = new URL(origin);
+        return parsed.protocol !== 'https:' || parsed.origin !== origin;
+      } catch {
+        return true;
+      }
+    })) {
+      throw new Error('FRONTEND_URL must contain one or more valid HTTPS origins in production.');
+    }
+  }
+
+  validateDocumentStorageConfig();
   await initializeStore();
 
   app.listen(PORT, () => {

@@ -3,6 +3,7 @@ import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { sendCurrentWorkspace } from '../controllers/workspace';
 import authRoutes from './auth';
 import caretakerRoutes from './caretakers';
+import documentRoutes from './documents';
 import financeRoutes from './finance';
 import mpesaRoutes from './mpesa';
 import operationRoutes from './operations';
@@ -22,6 +23,7 @@ router.get('/health', (_req, res) => {
       'role-based-access',
       'property-and-unit-lifecycle',
       'tenant-lease-and-vacancy',
+      'private-document-storage',
       'caretaker-management',
       'rent-water-and-garbage-ledger',
       'meter-based-water-billing',
@@ -49,6 +51,7 @@ router.get('/roadmap', (_req, res) => {
 router.use('/auth', authRoutes);
 router.use('/mpesa', mpesaRoutes);
 router.use(requireAuth);
+router.use(documentRoutes);
 
 router.get('/workspace', (req: AuthenticatedRequest, res) => sendCurrentWorkspace(req, res));
 router.get('/landlords/:landlordId/workspace', (req: AuthenticatedRequest, res) => sendCurrentWorkspace(req, res));

@@ -2,6 +2,7 @@ import {
   DatabaseShape,
   MpesaTransaction,
   Payment,
+  LedgerEntry,
   SubscriptionPlan,
   SubscriptionInvoice,
   SubscriptionPayment,
@@ -69,6 +70,7 @@ export function createCompletedPayment(
     paidByTenantId?: string;
     paidByTenantName?: string;
     receiptNumber?: string;
+    invoiceId?: string;
   }
 ) {
   const tenant = db.tenants.find((item) => item.id === input.tenantId && item.landlordId === input.landlordId);
@@ -77,6 +79,7 @@ export function createCompletedPayment(
     id: createId('payment'),
     landlordId: input.landlordId,
     tenantId: input.tenantId,
+    invoiceId: input.invoiceId,
     amount: input.amount,
     method: input.method,
     reference: input.reference,
@@ -104,7 +107,93 @@ export function createCompletedPayment(
     tenant.balance = Number(Math.max(0, tenant.balance - input.amount).toFixed(2));
   }
   db.payments.push(payment);
+  const invoices = db.tenantInvoices || [];
+  const invoice = input.invoiceId
+    ? invoices.find((item) => item.id === input.invoiceId && item.tenantId === tenant.id && item.status !== 'void')
+    : invoices
+      .filter((item) => item.tenantId === tenant.id && item.status !== 'void' && item.status !== 'paid')
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      .find((item) => item.lines.some((line) => line.category === input.category));
+  if (invoice) {
+    payment.invoiceId = invoice.id;
+    const linkedPayments = db.payments
+      .filter((item) => item.invoiceId === invoice.id && item.status !== 'failed')
+      .reduce((sum, item) => sum + item.amount, 0);
+    invoice.amountPaid = Number(Math.min(invoice.total, linkedPayments).toFixed(2));
+    invoice.balanceDue = Number(Math.max(0, invoice.total - invoice.amountPaid).toFixed(2));
+    invoice.status = invoice.balanceDue === 0
+      ? 'paid'
+      : invoice.amountPaid > 0
+        ? 'partially-paid'
+        : 'issued';
+    if (invoice.status === 'paid') invoice.paidAt = payment.createdAt;
+  }
+  const ledgerEntry: LedgerEntry = {
+    id: createId('ledger'),
+    landlordId: input.landlordId,
+    tenantId: input.tenantId,
+    paymentId: payment.id,
+    type: 'payment',
+    category: input.category,
+    description: `${input.category} payment`,
+    debit: 0,
+    credit: input.amount,
+    reference: input.reference,
+    occurredAt: payment.createdAt,
+    createdAt: payment.createdAt
+  };
+  db.ledgerEntries ||= [];
+  db.ledgerEntries.push(ledgerEntry);
   return payment;
+}
+
+export function createTenantInvoice(
+  db: DatabaseShape,
+  input: { landlordId: string; tenantId: string; month: string; dueDate: string }
+) {
+  const tenant = db.tenants.find((item) => item.id === input.tenantId && item.landlordId === input.landlordId);
+  if (!tenant) throw new Error('Tenant was not found for this invoice.');
+  const property = db.properties.find((item) => item.id === tenant.propertyId && item.landlordId === input.landlordId);
+  const lines = [
+    { category: 'rent' as const, description: `Rent - ${input.month}`, amount: Number(tenant.monthlyRent || 0) },
+    { category: 'water' as const, description: `Water - ${input.month}`, amount: Number(tenant.waterBalance || 0) },
+    { category: 'garbage' as const, description: `Garbage - ${input.month}`, amount: Number(tenant.garbageBalance || 0) }
+  ].filter((line) => line.amount > 0);
+  const total = Number(lines.reduce((sum, line) => sum + line.amount, 0).toFixed(2));
+  const invoice = {
+    id: createId('invoice'),
+    landlordId: input.landlordId,
+    tenantId: tenant.id,
+    propertyId: tenant.propertyId,
+    unitId: tenant.unitId,
+    number: `INV-${input.month.replace('-', '')}-${Date.now().toString().slice(-5)}`,
+    month: input.month,
+    lines,
+    total,
+    amountPaid: 0,
+    balanceDue: total,
+    dueDate: input.dueDate,
+    status: 'issued' as const,
+    createdAt: new Date().toISOString()
+  };
+  db.tenantInvoices ||= [];
+  db.ledgerEntries ||= [];
+  const ledgerEntries = db.ledgerEntries;
+  db.tenantInvoices.push(invoice);
+  lines.forEach((line) => ledgerEntries.push({
+    id: createId('ledger'),
+    landlordId: input.landlordId,
+    tenantId: tenant.id,
+    invoiceId: invoice.id,
+    type: 'charge',
+    category: line.category,
+    description: line.description,
+    debit: line.amount,
+    credit: 0,
+    occurredAt: invoice.createdAt,
+    createdAt: invoice.createdAt
+  }));
+  return invoice;
 }
 
 export function activateSubscription(db: DatabaseShape, landlordId: string, plan: Exclude<SubscriptionPlan, 'free-trial'>) {

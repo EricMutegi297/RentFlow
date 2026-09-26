@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../middleware/security';
-import { GarbageBill, MpesaTransaction, WaterBill, WaterMeterReading, createId, writeDb } from '../models/store';
-import { calculateWaterCharge, completeMpesaTransaction, createCompletedPayment } from '../services/domain/finance';
+import { GarbageBill, MpesaTransaction, WaterBill, WaterMeterReading, createId, mergeDbPatch, writeDb } from '../models/store';
+import { calculateWaterCharge, createTenantInvoice } from '../services/domain/finance';
+import { paymentService } from '../services/domain/payment-service';
 import {
   ensureUnlocked,
   getWorkspaceContext,
@@ -13,7 +14,7 @@ import {
 } from '../services/domain/workspace';
 import { positiveMoney, validationMessage } from '../services/domain/validation';
 import { decryptMpesaSecret, encryptMpesaSecret, initiateStkPush, normalizeKenyanPhone } from '../services/integrations/mpesa';
-import { sendReceiptPdf, sendStatementPdf } from '../services/integrations/documents';
+import { sendReceiptPdf, sendStatementPdf, sendTenantInvoicePdf } from '../services/integrations/documents';
 
 const router = Router({ mergeParams: true });
 const paymentSchema = z.object({
@@ -60,6 +61,30 @@ function scopedFinanceTenantIds(context: NonNullable<ReturnType<typeof getWorksp
 
 function csvValue(value: unknown) {
   return `"${String(value ?? '').replace(/"/g, '""')}"`;
+}
+
+function appendLedgerCharge(
+  context: NonNullable<ReturnType<typeof getWorkspaceContext>>,
+  tenantId: string,
+  category: 'water' | 'garbage' | 'rent' | 'deposit',
+  amount: number,
+  description: string,
+  occurredAt = new Date().toISOString()
+) {
+  if (amount <= 0) return;
+  context.db.ledgerEntries ||= [];
+  context.db.ledgerEntries.push({
+    id: createId('ledger'),
+    landlordId: context.landlord.id,
+    tenantId,
+    type: 'charge',
+    category,
+    description,
+    debit: amount,
+    credit: 0,
+    occurredAt,
+    createdAt: occurredAt
+  });
 }
 
 router.get('/mpesa-config', (req: AuthenticatedRequest, res) => {
@@ -110,7 +135,7 @@ router.put('/mpesa-config', (req: AuthenticatedRequest, res) => {
   sendWorkspace(res, context, 'Landlord M-Pesa account configured securely.');
 });
 
-router.post('/payments', (req: AuthenticatedRequest, res) => {
+router.post('/payments', async (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
   if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
   const parsed = paymentSchema.safeParse(req.body);
@@ -123,21 +148,25 @@ router.post('/payments', (req: AuthenticatedRequest, res) => {
     res.status(404).json({ message: 'Tenant not found in your assigned portfolio.' });
     return;
   }
-  const payment = createCompletedPayment(context.db, {
-    landlordId: context.landlord.id,
-    tenantId: tenant.id,
-    paidByTenantId: context.actor.role === 'tenant' ? context.actor.id : undefined,
-    paidByTenantName: context.actor.role === 'tenant' ? context.actor.name : undefined,
-    amount: parsed.data.amount,
-    category: parsed.data.category,
-    method: parsed.data.method,
-    reference: parsed.data.reference,
-    provider: 'manual',
-    updatedByRole: context.actor.role,
-    updatedByName: context.actor.name
-  });
-  recordAudit(context.db, context.actor, 'recorded', 'payment', payment.id, `${payment.category} ${payment.amount}; ${payment.receiptNumber}`);
-  sendWorkspace(res, context, `Payment recorded. Receipt ${payment.receiptNumber} is ready.`, 201);
+  try {
+    const result = await paymentService.createPayment({
+      landlordId: context.landlord.id,
+      tenantId: tenant.id,
+      paidByTenantId: context.actor.role === 'tenant' ? context.actor.id : undefined,
+      paidByTenantName: context.actor.role === 'tenant' ? context.actor.name : undefined,
+      amount: parsed.data.amount,
+      category: parsed.data.category,
+      method: parsed.data.method,
+      reference: parsed.data.reference,
+      provider: 'manual',
+      updatedByRole: context.actor.role,
+      updatedByName: context.actor.name
+    }, context.actor);
+    mergeDbPatch(context.db, result.patch);
+    sendWorkspace(res, context, `Payment recorded. Receipt ${result.value.receiptNumber} is ready.`, 201, false);
+  } catch (error) {
+    res.status(500).json({ message: error instanceof Error ? error.message : 'Could not record payment.' });
+  }
 });
 
 router.post('/payments/mpesa', async (req: AuthenticatedRequest, res) => {
@@ -201,12 +230,18 @@ router.post('/payments/mpesa', async (req: AuthenticatedRequest, res) => {
       resultDescription: provider.responseDescription,
       createdAt: new Date().toISOString()
     };
-    context.db.mpesaTransactions.push(transaction);
+    const saved = await paymentService.saveMpesaTransaction(transaction, context.actor);
+    mergeDbPatch(context.db, saved.patch);
     if (provider.simulated) {
-      completeMpesaTransaction(context.db, transaction, `SIM${Date.now()}`);
+      const completion = await paymentService.completeMpesaTransaction(
+        transaction.checkoutRequestId || '',
+        `SIM${Date.now()}`,
+        transaction.resultDescription || '',
+        true
+      );
+      mergeDbPatch(context.db, completion.patch);
     }
-    recordAudit(context.db, context.actor, 'initiated', 'mpesa-payment', transaction.id, `${transaction.purpose} ${transaction.amount}`);
-    sendWorkspace(res, context, provider.simulated ? 'Simulated M-Pesa payment completed.' : 'M-Pesa prompt sent to the customer phone.', 201);
+    sendWorkspace(res, context, provider.simulated ? 'Simulated M-Pesa payment completed.' : 'M-Pesa prompt sent to the customer phone.', 201, false);
   } catch (error) {
     res.status(502).json({ message: error instanceof Error ? error.message : 'M-Pesa payment failed.' });
   }
@@ -306,6 +341,7 @@ router.post('/water-readings', (req: AuthenticatedRequest, res) => {
     createdAt: new Date().toISOString()
   };
   tenant.waterBalance = Number(((tenant.waterBalance || 0) + charge.amount).toFixed(2));
+  appendLedgerCharge(context, tenant.id, 'water', charge.amount, `Water - ${parsed.data.month}`);
   context.db.waterMeterReadings.push(reading);
   context.db.waterBills.push(bill);
   recordAudit(context.db, context.actor, 'recorded', 'water-reading', reading.id, `${charge.consumption} units; KES ${charge.amount}`);
@@ -342,6 +378,78 @@ router.get('/invoice-preview', (req: AuthenticatedRequest, res) => {
       total: lines.reduce((sum, line) => sum + line.amount, 0)
     }
   });
+});
+
+router.post('/invoices', (req: AuthenticatedRequest, res) => {
+    const context = getWorkspaceContext(req, res);
+    if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+    const parsed = z.object({
+      tenantId: z.string().min(1),
+      month: z.string().regex(/^\d{4}-\d{2}$/),
+      dueDate: z.string().min(1)
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ message: validationMessage(parsed.error) });
+      return;
+    }
+    const tenant = scopedTenant(context, parsed.data.tenantId);
+    if (!tenant) {
+      res.status(404).json({ message: 'Tenant not found in your assigned portfolio.' });
+      return;
+    }
+    const existing = (context.db.tenantInvoices || []).find((invoice) =>
+      invoice.tenantId === tenant.id && invoice.month === parsed.data.month && invoice.status !== 'void'
+    );
+    if (existing) {
+      res.status(409).json({ message: 'An invoice already exists for this tenant and month.', invoice: existing });
+      return;
+    }
+    const invoice = createTenantInvoice(context.db, {
+      landlordId: context.landlord.id,
+      tenantId: tenant.id,
+      month: parsed.data.month,
+      dueDate: parsed.data.dueDate
+    });
+    writeDb(context.db);
+    res.status(201).json({ invoice });
+});
+
+router.get('/invoices', (req: AuthenticatedRequest, res) => {
+    const context = getWorkspaceContext(req, res);
+    if (!context) return;
+    const tenantId = context.actor.role === 'tenant' ? context.actor.id : (typeof req.query.tenantId === 'string' ? req.query.tenantId : undefined);
+    const tenantIds = tenantId ? (scopedTenant(context, tenantId) ? [tenantId] : []) : scopedFinanceTenantIds(context);
+    const invoices = (context.db.tenantInvoices || [])
+      .filter((invoice) => invoice.landlordId === context.landlord.id && tenantIds.includes(invoice.tenantId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    res.json({ invoices });
+});
+
+router.get('/ledger', (req: AuthenticatedRequest, res) => {
+    const context = getWorkspaceContext(req, res);
+    if (!context) return;
+    const tenantId = context.actor.role === 'tenant' ? context.actor.id : (typeof req.query.tenantId === 'string' ? req.query.tenantId : undefined);
+    const tenantIds = tenantId ? (scopedTenant(context, tenantId) ? [tenantId] : []) : scopedFinanceTenantIds(context);
+    const entries = (context.db.ledgerEntries || [])
+      .filter((entry) => entry.landlordId === context.landlord.id && tenantIds.includes(entry.tenantId))
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+    const balance = Number(entries.reduce((sum, entry) => sum + entry.debit - entry.credit, 0).toFixed(2));
+    res.json({ entries, balance });
+});
+
+router.get('/invoices/:invoiceId/pdf', (req: AuthenticatedRequest, res) => {
+    const context = getWorkspaceContext(req, res);
+    if (!context) return;
+    const invoice = (context.db.tenantInvoices || []).find((item) =>
+      item.id === req.params.invoiceId && item.landlordId === context.landlord.id
+    );
+    const tenant = invoice ? context.db.tenants.find((item) => item.id === invoice.tenantId) : undefined;
+    const property = invoice ? context.db.properties.find((item) => item.id === invoice.propertyId) : undefined;
+    if (!invoice || !tenant || !scopedTenant(context, tenant.id)) {
+      res.status(404).json({ message: 'Invoice not found in your workspace.' });
+      return;
+    }
+    sendTenantInvoicePdf(res, invoice, tenant, context.landlord, property);
 });
 
 router.get('/payments', (req: AuthenticatedRequest, res) => {
@@ -449,6 +557,7 @@ router.post('/garbage-bills', (req: AuthenticatedRequest, res) => {
     updatedByRole: context.actor.role, updatedByName: context.actor.name, createdAt: new Date().toISOString()
   };
   tenant.garbageBalance = Number(((tenant.garbageBalance || 0) + amount).toFixed(2));
+  appendLedgerCharge(context, tenant.id, 'garbage', amount, `Garbage - ${parsed.data.month}`);
   context.db.garbageBills.push(bill);
   recordAudit(context.db, context.actor, 'created', 'garbage-bill', bill.id, `KES ${amount}`);
   sendWorkspace(res, context, 'Garbage collection fee billed.', 201);

@@ -1,0 +1,375 @@
+import mongoose, { ClientSession, Model } from 'mongoose';
+import {
+  AuditLog,
+  DatabaseShape,
+  GarbageBill,
+  Landlord,
+  MpesaTransaction,
+  Payment,
+  Tenant,
+  UserRole,
+  WaterBill,
+  createId,
+  isMongoConnected,
+  mergeCachedDbPatch,
+  readDb,
+  writeDb
+} from '../../models/store';
+import {
+  AuditLogModel,
+  GarbageBillModel,
+  LandlordModel,
+  LedgerEntryModel,
+  MpesaTransactionModel,
+  PaymentModel,
+  SubscriptionInvoiceModel,
+  SubscriptionPaymentModel,
+  TenantModel,
+  TenantInvoiceModel,
+  WaterBillModel
+} from '../../models/mongo-models';
+import { completeMpesaTransaction, createCompletedPayment } from './finance';
+
+type PaymentActor = {
+  id: string;
+  name: string;
+  role: Exclude<UserRole, 'super_admin'>;
+  landlordId: string;
+};
+
+type LocalStore = {
+  read: () => DatabaseShape;
+  write: (data: DatabaseShape) => void;
+};
+
+type PaymentPatch = Partial<DatabaseShape>;
+
+export type PaymentServiceResult<T> = {
+  value: T;
+  patch: PaymentPatch;
+  processed: boolean;
+};
+
+function auditRecord(actor: PaymentActor, action: string, entityType: string, entityId: string, details: string): AuditLog {
+  return {
+    id: createId('audit'),
+    landlordId: actor.landlordId,
+    actorId: actor.id,
+    actorRole: actor.role,
+    actorName: actor.name,
+    action,
+    entityType,
+    entityId,
+    details,
+    createdAt: new Date().toISOString()
+  };
+}
+
+function patchForPayment(db: DatabaseShape, payment: Payment, audit: AuditLog): PaymentPatch {
+  const tenant = db.tenants.find((item) => item.id === payment.tenantId);
+  return {
+    tenants: tenant ? [tenant] : [],
+    payments: [payment],
+    waterBills: db.waterBills,
+    garbageBills: db.garbageBills,
+    tenantInvoices: db.tenantInvoices || [],
+    ledgerEntries: db.ledgerEntries || [],
+    auditLogs: [audit]
+  };
+}
+
+async function saveById<T extends { id: string }>(model: Model<T>, document: T, session: ClientSession) {
+  await model.updateOne(
+    { id: document.id },
+    { $set: document },
+    { session, upsert: true, runValidators: true }
+  ).exec();
+}
+
+async function mongoCreatePayment(
+  input: Parameters<typeof createCompletedPayment>[1],
+  actor: PaymentActor
+): Promise<PaymentServiceResult<Payment>> {
+  const session = await mongoose.startSession();
+  let result: PaymentServiceResult<Payment> | undefined;
+  try {
+    await session.withTransaction(async () => {
+      const tenant = await TenantModel.findOne(
+        { id: input.tenantId, landlordId: input.landlordId },
+        { _id: 0 }
+      ).session(session).lean<Tenant>().exec();
+      if (!tenant) throw new Error('Tenant was not found for this payment.');
+
+      const waterBills = input.category === 'water'
+        ? await WaterBillModel.find({ tenantId: input.tenantId, landlordId: input.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean<WaterBill[]>().exec()
+        : [];
+      const garbageBills = input.category === 'garbage'
+        ? await GarbageBillModel.find({ tenantId: input.tenantId, landlordId: input.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean<GarbageBill[]>().exec()
+        : [];
+      const tenantInvoices = await TenantInvoiceModel.find(
+        { tenantId: input.tenantId, landlordId: input.landlordId, status: { $ne: 'paid' } },
+        { _id: 0 }
+      ).session(session).lean().exec();
+      const db = { tenants: [tenant], waterBills, garbageBills, payments: [], tenantInvoices } as unknown as DatabaseShape;
+      const payment = createCompletedPayment(db, input);
+      const audit = auditRecord(actor, 'recorded', 'payment', payment.id, `${payment.category} ${payment.amount}; ${payment.receiptNumber}`);
+
+      await saveById(TenantModel, tenant, session);
+      await Promise.all(waterBills.map((bill) => saveById(WaterBillModel, bill, session)));
+      await Promise.all(garbageBills.map((bill) => saveById(GarbageBillModel, bill, session)));
+      await PaymentModel.create([payment], { session });
+      const ledgerEntries = db.ledgerEntries || [];
+      await Promise.all(ledgerEntries.map((entry) => saveById(LedgerEntryModel, entry, session)));
+      await Promise.all((db.tenantInvoices || []).map((invoice) => saveById(TenantInvoiceModel, invoice, session)));
+      await AuditLogModel.create([audit], { session });
+      result = {
+        value: payment,
+        patch: {
+          tenants: [tenant],
+          payments: [payment],
+          ledgerEntries,
+          tenantInvoices: db.tenantInvoices || [],
+          waterBills,
+          garbageBills,
+          auditLogs: [audit]
+        },
+        processed: true
+      };
+    });
+    if (!result) throw new Error('Payment transaction completed without a result.');
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
+async function mongoSaveMpesaTransaction(
+  transaction: MpesaTransaction,
+  actor: PaymentActor
+): Promise<PaymentServiceResult<MpesaTransaction>> {
+  const audit = auditRecord(actor, 'initiated', 'mpesa-payment', transaction.id, `${transaction.purpose} ${transaction.amount}`);
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await MpesaTransactionModel.create([transaction], { session });
+      await AuditLogModel.create([audit], { session });
+    });
+  } finally {
+    await session.endSession();
+  }
+  return { value: transaction, patch: { mpesaTransactions: [transaction], auditLogs: [audit] }, processed: true };
+}
+
+type CompletionResult = {
+  transaction?: MpesaTransaction;
+  payments: Payment[];
+};
+
+async function mongoCompleteMpesa(
+  checkoutRequestId: string,
+  receiptNumber: string,
+  resultDescription: string,
+  succeeded: boolean
+): Promise<PaymentServiceResult<CompletionResult>> {
+  const session = await mongoose.startSession();
+  let result: PaymentServiceResult<CompletionResult> | undefined;
+  try {
+    await session.withTransaction(async () => {
+      const transaction = await MpesaTransactionModel.findOne({ checkoutRequestId }, { _id: 0 }).session(session).lean<MpesaTransaction>().exec();
+      if (!transaction || transaction.status === 'completed' || transaction.status === 'failed') {
+        result = { value: { transaction: transaction || undefined, payments: [] }, patch: {}, processed: false };
+        return;
+      }
+
+      const completedAt = new Date().toISOString();
+      const nextStatus = succeeded ? 'completed' : 'failed';
+      const claimed = await MpesaTransactionModel.updateOne(
+        { id: transaction.id, status: transaction.status },
+        { $set: {
+          status: nextStatus,
+          resultDescription,
+          ...(succeeded ? { receiptNumber, completedAt } : { completedAt })
+        } },
+        { session }
+      ).exec();
+      if (claimed.modifiedCount !== 1) {
+        result = { value: { transaction, payments: [] }, patch: {}, processed: false };
+        return;
+      }
+
+      transaction.status = nextStatus;
+      transaction.resultDescription = resultDescription;
+      transaction.completedAt = completedAt;
+      if (succeeded) transaction.receiptNumber = receiptNumber;
+
+      const tenant = transaction.tenantId
+        ? await TenantModel.findOne({ id: transaction.tenantId, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<Tenant>().exec()
+        : null;
+      const [waterBills, garbageBills, landlord, subscriptionPayment, tenantInvoices] = await Promise.all([
+        tenant ? WaterBillModel.find({ tenantId: tenant.id, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<WaterBill[]>().exec() : [],
+        tenant ? GarbageBillModel.find({ tenantId: tenant.id, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<GarbageBill[]>().exec() : [],
+        transaction.purpose === 'subscription' ? LandlordModel.findOne({ id: transaction.landlordId }, { _id: 0 }).session(session).lean<Landlord>().exec() : null,
+        SubscriptionPaymentModel.findOne({ transactionId: transaction.id }, { _id: 0 }).session(session).lean().exec(),
+        transaction.tenantId ? TenantInvoiceModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean().exec() : []
+      ]);
+      const subscriptionInvoice = subscriptionPayment
+        ? await SubscriptionInvoiceModel.findOne({ id: subscriptionPayment.invoiceId }, { _id: 0 }).session(session).lean().exec()
+        : null;
+      const db = {
+        tenants: tenant ? [tenant] : [],
+        waterBills,
+        garbageBills,
+        payments: [],
+        landlords: landlord ? [landlord] : [],
+        subscriptionPayments: subscriptionPayment ? [subscriptionPayment] : [],
+        subscriptionInvoices: subscriptionInvoice ? [subscriptionInvoice] : []
+        ,tenantInvoices
+      } as unknown as DatabaseShape;
+
+      if (succeeded) {
+        completeMpesaTransaction(db, transaction, receiptNumber);
+      } else {
+        if (subscriptionPayment) subscriptionPayment.status = 'failed';
+        if (subscriptionInvoice) subscriptionInvoice.status = 'failed';
+      }
+
+      if (tenant) await saveById(TenantModel, tenant, session);
+      await Promise.all(waterBills.map((bill) => saveById(WaterBillModel, bill, session)));
+      await Promise.all(garbageBills.map((bill) => saveById(GarbageBillModel, bill, session)));
+      await Promise.all(db.payments.map((payment) => PaymentModel.create([payment], { session })));
+      const ledgerEntries = db.ledgerEntries || [];
+      await Promise.all(ledgerEntries.map((entry) => saveById(LedgerEntryModel, entry, session)));
+      if (landlord) await saveById(LandlordModel, landlord, session);
+      if (subscriptionPayment) await saveById(SubscriptionPaymentModel, subscriptionPayment, session);
+      if (subscriptionInvoice) await saveById(SubscriptionInvoiceModel, subscriptionInvoice, session);
+      await Promise.all((db.tenantInvoices || []).map((invoice) => saveById(TenantInvoiceModel, invoice, session)));
+
+      result = {
+        value: { transaction, payments: db.payments },
+        patch: {
+          mpesaTransactions: [transaction],
+          ...(tenant ? { tenants: [tenant] } : {}),
+          payments: db.payments,
+          ledgerEntries,
+          waterBills,
+          garbageBills,
+          ...(landlord ? { landlords: [landlord] } : {}),
+          ...(subscriptionPayment ? { subscriptionPayments: [subscriptionPayment] } : {}),
+          ...(subscriptionInvoice ? { subscriptionInvoices: [subscriptionInvoice] } : {})
+          ,tenantInvoices: db.tenantInvoices || []
+        },
+        processed: true
+      };
+    });
+    if (!result) throw new Error('M-Pesa transaction completed without a result.');
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
+export class PaymentService {
+  private queue: Promise<void> = Promise.resolve();
+
+  constructor(
+    private readonly localStore: LocalStore = { read: readDb, write: writeDb },
+    private readonly mongoIsConnected: () => boolean = isMongoConnected
+  ) {}
+
+  private async serializeLocal<T>(operation: () => T | Promise<T>): Promise<T> {
+    const result = this.queue.then(operation, operation);
+    this.queue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  async createPayment(
+    input: Parameters<typeof createCompletedPayment>[1],
+    actor: PaymentActor
+  ): Promise<PaymentServiceResult<Payment>> {
+    if (this.mongoIsConnected()) {
+      const result = await mongoCreatePayment(input, actor);
+      mergeCachedDbPatch(result.patch);
+      return result;
+    }
+    return this.serializeLocal(() => {
+      const db = this.localStore.read();
+      const payment = createCompletedPayment(db, input);
+      const audit = auditRecord(actor, 'recorded', 'payment', payment.id, `${payment.category} ${payment.amount}; ${payment.receiptNumber}`);
+      db.auditLogs.push(audit);
+      const patch = patchForPayment(db, payment, audit);
+      this.localStore.write(db);
+      return { value: payment, patch, processed: true };
+    });
+  }
+
+  async saveMpesaTransaction(
+    transaction: MpesaTransaction,
+    actor: PaymentActor
+  ): Promise<PaymentServiceResult<MpesaTransaction>> {
+    if (this.mongoIsConnected()) {
+      const result = await mongoSaveMpesaTransaction(transaction, actor);
+      mergeCachedDbPatch(result.patch);
+      return result;
+    }
+    return this.serializeLocal(() => {
+      const db = this.localStore.read();
+      if (db.mpesaTransactions.some((item) => item.checkoutRequestId === transaction.checkoutRequestId)) {
+        throw new Error('An M-Pesa transaction already exists for this checkout request.');
+      }
+      const audit = auditRecord(actor, 'initiated', 'mpesa-payment', transaction.id, `${transaction.purpose} ${transaction.amount}`);
+      db.mpesaTransactions.push(transaction);
+      db.auditLogs.push(audit);
+      const patch = { mpesaTransactions: [transaction], auditLogs: [audit] };
+      this.localStore.write(db);
+      return { value: transaction, patch, processed: true };
+    });
+  }
+
+  async completeMpesaTransaction(
+    checkoutRequestId: string,
+    receiptNumber: string,
+    resultDescription: string,
+    succeeded: boolean
+  ): Promise<PaymentServiceResult<CompletionResult>> {
+    if (this.mongoIsConnected()) {
+      const result = await mongoCompleteMpesa(checkoutRequestId, receiptNumber, resultDescription, succeeded);
+      if (result.processed) mergeCachedDbPatch(result.patch);
+      return result;
+    }
+    return this.serializeLocal(() => {
+      const db = this.localStore.read();
+      const transaction = db.mpesaTransactions.find((item) => item.checkoutRequestId === checkoutRequestId);
+      if (!transaction || transaction.status === 'completed' || transaction.status === 'failed') {
+        return { value: { transaction, payments: [] }, patch: {}, processed: false };
+      }
+      const previousPaymentIds = new Set(db.payments.map((payment) => payment.id));
+      if (succeeded) {
+        completeMpesaTransaction(db, transaction, receiptNumber);
+        transaction.resultDescription = resultDescription;
+      } else {
+        transaction.status = 'failed';
+        transaction.completedAt = new Date().toISOString();
+        transaction.resultDescription = resultDescription;
+        const subscription = db.subscriptionPayments.find((item) => item.transactionId === transaction.id);
+        if (subscription) {
+          subscription.status = 'failed';
+          const invoice = db.subscriptionInvoices.find((item) => item.id === subscription.invoiceId);
+          if (invoice) invoice.status = 'failed';
+        }
+      }
+      const newPayments = db.payments.filter((payment) => !previousPaymentIds.has(payment.id));
+      const tenant = transaction.tenantId ? db.tenants.find((item) => item.id === transaction.tenantId) : undefined;
+      const patch: PaymentPatch = {
+        mpesaTransactions: [transaction],
+        payments: newPayments,
+        ...(tenant ? { tenants: [tenant] } : {}),
+        waterBills: db.waterBills.filter((bill) => bill.tenantId === transaction.tenantId),
+        garbageBills: db.garbageBills.filter((bill) => bill.tenantId === transaction.tenantId)
+      };
+      this.localStore.write(db);
+      return { value: { transaction, payments: newPayments }, patch, processed: true };
+    });
+  }
+}
+
+export const paymentService = new PaymentService();

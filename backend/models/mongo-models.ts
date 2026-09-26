@@ -1,7 +1,9 @@
 import { model, models, Schema } from 'mongoose';
 import type {
   AuditLog,
+  LedgerEntry,
   Caretaker,
+  DocumentAsset,
   GarbageBill,
   Landlord,
   MaintenanceComment,
@@ -16,6 +18,7 @@ import type {
   SubscriptionPayment,
   SuperAdmin,
   Tenant,
+  TenantInvoice,
   WaterBill,
   WaterMeterReading
 } from './store';
@@ -25,6 +28,23 @@ const identity = { id: { type: String, required: true, trim: true, unique: true,
 const userRoles = ['super_admin', 'landlord', 'caretaker', 'tenant'] as const;
 const subscriptionPlans = ['free-trial', 'monthly', 'quarterly', 'yearly'] as const;
 const transactionStatuses = ['pending', 'completed', 'failed', 'simulated'] as const;
+const documentCategories = ['tenant-id', 'tenant-lease', 'property-photo', 'property-document', 'maintenance-photo'] as const;
+
+const documentAssetSchema = new Schema<DocumentAsset>({
+  id: { type: String, required: true, trim: true },
+  landlordId: { type: String, required: true },
+  entityType: { type: String, required: true, enum: ['tenant', 'property', 'maintenance'] },
+  entityId: { type: String, required: true },
+  category: { type: String, required: true, enum: documentCategories },
+  filename: { type: String, required: true, trim: true },
+  mimeType: { type: String, required: true, enum: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] },
+  sizeBytes: { type: Number, required: true, min: 1 },
+  storageProvider: { type: String, required: true, enum: ['local', 'cloudinary'] },
+  storageKey: { type: String, required: true },
+  uploadedById: { type: String, required: true },
+  uploadedByRole: { type: String, required: true, enum: userRoles },
+  uploadedAt: { type: String, required: true }
+}, { ...schemaOptions, _id: false });
 
 const superAdminSchema = new Schema<SuperAdmin>({
   ...identity,
@@ -90,7 +110,8 @@ const propertySchema = new Schema<Property>({
   waterRate: { type: Number, min: 0 },
   garbageFee: { type: Number, min: 0 },
   createdAt: { type: String, required: true },
-  units: { type: [propertyUnitSchema], required: true, default: [] }
+  units: { type: [propertyUnitSchema], required: true, default: [] },
+  documents: { type: [documentAssetSchema] }
 }, schemaOptions);
 propertySchema.index({ landlordId: 1, name: 1 });
 propertySchema.index({ 'units.id': 1 }, { unique: true, sparse: true });
@@ -120,6 +141,7 @@ const tenantSchema = new Schema<Tenant>({
   depositAmount: { type: Number, min: 0 },
   depositBalance: { type: Number },
   leaseDocumentUrl: { type: String },
+  documents: { type: [documentAssetSchema] },
   status: { type: String, enum: ['active', 'vacated'] },
   accountActive: { type: Boolean },
   profileComplete: { type: Boolean },
@@ -174,6 +196,7 @@ const paymentSchema = new Schema<Payment>({
   ...identity,
   landlordId: { type: String, required: true },
   tenantId: { type: String, required: true },
+  invoiceId: { type: String, index: true },
   amount: { type: Number, required: true, min: 0 },
   method: { type: String, required: true },
   reference: { type: String, required: true },
@@ -193,6 +216,49 @@ paymentSchema.index({ landlordId: 1, createdAt: -1 });
 paymentSchema.index({ tenantId: 1, createdAt: -1 });
 paymentSchema.index({ receiptNumber: 1 }, { sparse: true });
 paymentSchema.index({ checkoutRequestId: 1 }, { sparse: true });
+
+const ledgerEntrySchema = new Schema<LedgerEntry>({
+  ...identity,
+  landlordId: { type: String, required: true, index: true },
+  tenantId: { type: String, required: true, index: true },
+  invoiceId: { type: String, index: true },
+  paymentId: { type: String, index: true },
+  type: { type: String, required: true, enum: ['charge', 'payment', 'credit', 'adjustment', 'refund'] },
+  category: { type: String, required: true, enum: ['rent', 'water', 'garbage', 'deposit', 'adjustment', 'penalty', 'credit'] },
+  description: { type: String, required: true },
+  debit: { type: Number, required: true, min: 0 },
+  credit: { type: Number, required: true, min: 0 },
+  balanceAfter: { type: Number, min: 0 },
+  reference: { type: String },
+  occurredAt: { type: String, required: true },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+ledgerEntrySchema.index({ tenantId: 1, occurredAt: -1 });
+ledgerEntrySchema.index({ landlordId: 1, tenantId: 1, category: 1 });
+
+const tenantInvoiceLineSchema = new Schema({
+  category: { type: String, required: true },
+  description: { type: String, required: true },
+  amount: { type: Number, required: true, min: 0 }
+}, { ...schemaOptions, _id: false });
+const tenantInvoiceSchema = new Schema<TenantInvoice>({
+  ...identity,
+  landlordId: { type: String, required: true, index: true },
+  tenantId: { type: String, required: true, index: true },
+  propertyId: { type: String, required: true },
+  unitId: { type: String, required: true },
+  number: { type: String, required: true, unique: true },
+  month: { type: String, required: true },
+  lines: { type: [tenantInvoiceLineSchema], required: true },
+  total: { type: Number, required: true, min: 0 },
+  amountPaid: { type: Number, required: true, min: 0, default: 0 },
+  balanceDue: { type: Number, required: true, min: 0, default: 0 },
+  dueDate: { type: String, required: true },
+  status: { type: String, required: true, enum: ['issued', 'partially-paid', 'paid', 'void'] },
+  createdAt: { type: String, required: true },
+  paidAt: { type: String }
+}, schemaOptions);
+tenantInvoiceSchema.index({ landlordId: 1, tenantId: 1, month: 1 });
 
 const waterBillSchema = new Schema<WaterBill>({
   ...identity,
@@ -253,6 +319,7 @@ const maintenanceIssueSchema = new Schema<MaintenanceIssue>({
   assignedCaretakerId: { type: String },
   tenantId: { type: String },
   comments: { type: [maintenanceCommentSchema] },
+  documents: { type: [documentAssetSchema] },
   createdByRole: { type: String, required: true, enum: userRoles },
   createdByName: { type: String, required: true },
   createdAt: { type: String, required: true }
@@ -277,6 +344,10 @@ const noticeSchema = new Schema<Notice>({
   targetTenantIds: { type: [String] },
   delivery: { type: [noticeDeliverySchema] },
   readByTenantIds: { type: [String] },
+  eventKey: { type: String, index: true, sparse: true },
+  notificationType: { type: String, enum: ['manual', 'rent-due', 'rent-overdue', 'lease-expiry'] },
+  channels: { type: [String], enum: ['in-app', 'email', 'sms', 'whatsapp'] },
+  deliveryStatus: { type: Schema.Types.Mixed },
   createdByRole: { type: String, required: true, enum: userRoles },
   createdByName: { type: String, required: true },
   createdAt: { type: String, required: true }
@@ -382,6 +453,8 @@ export const PropertyModel = models.RentflowProperty || model<Property>('Rentflo
 export const TenantModel = models.RentflowTenant || model<Tenant>('RentflowTenant', tenantSchema, 'tenants');
 export const CaretakerModel = models.RentflowCaretaker || model<Caretaker>('RentflowCaretaker', caretakerSchema, 'caretakers');
 export const PaymentModel = models.RentflowPayment || model<Payment>('RentflowPayment', paymentSchema, 'payments');
+export const LedgerEntryModel = models.RentflowLedgerEntry || model<LedgerEntry>('RentflowLedgerEntry', ledgerEntrySchema, 'ledgerEntries');
+export const TenantInvoiceModel = models.RentflowTenantInvoice || model<TenantInvoice>('RentflowTenantInvoice', tenantInvoiceSchema, 'tenantInvoices');
 export const WaterBillModel = models.RentflowWaterBill || model<WaterBill>('RentflowWaterBill', waterBillSchema, 'waterBills');
 export const GarbageBillModel = models.RentflowGarbageBill || model<GarbageBill>('RentflowGarbageBill', garbageBillSchema, 'garbageBills');
 export const MaintenanceIssueModel = models.RentflowMaintenanceIssue || model<MaintenanceIssue>('RentflowMaintenanceIssue', maintenanceIssueSchema, 'maintenanceIssues');

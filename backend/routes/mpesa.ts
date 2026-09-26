@@ -1,12 +1,11 @@
 import { Router } from 'express';
-import { readDb, writeDb } from '../models/store';
-import { completeMpesaTransaction } from '../services/domain/finance';
+import { paymentService } from '../services/domain/payment-service';
 
 const router = Router();
 
 type CallbackItem = { Name?: string; Value?: string | number };
 
-function processCallback(req: any, res: any) {
+async function processCallback(req: any, res: any) {
   const callback = req.body?.Body?.stkCallback as {
     CheckoutRequestID?: string;
     ResultCode?: number;
@@ -19,29 +18,19 @@ function processCallback(req: any, res: any) {
     return;
   }
 
-  const db = readDb();
-  const transaction = db.mpesaTransactions.find((item) => item.checkoutRequestId === callback.CheckoutRequestID);
-  if (!transaction) {
+  const metadata = callback.CallbackMetadata?.Item || [];
+  const succeeded = Number(callback.ResultCode) === 0;
+  const receipt = String(metadata.find((item) => item.Name === 'MpesaReceiptNumber')?.Value || `MPESA-${Date.now()}`);
+  const result = await paymentService.completeMpesaTransaction(
+    callback.CheckoutRequestID,
+    receipt,
+    callback.ResultDesc || '',
+    succeeded
+  );
+  if (!result.value.transaction) {
     res.json({ ResultCode: 0, ResultDesc: 'Callback acknowledged.' });
     return;
   }
-
-  transaction.resultDescription = callback.ResultDesc || '';
-  if (Number(callback.ResultCode) === 0) {
-    const metadata = callback.CallbackMetadata?.Item || [];
-    const receipt = String(metadata.find((item) => item.Name === 'MpesaReceiptNumber')?.Value || `MPESA-${Date.now()}`);
-    completeMpesaTransaction(db, transaction, receipt);
-  } else {
-    transaction.status = 'failed';
-    transaction.completedAt = new Date().toISOString();
-    const subscription = db.subscriptionPayments.find((item) => item.transactionId === transaction.id);
-    if (subscription) {
-      subscription.status = 'failed';
-      const invoice = db.subscriptionInvoices.find((item) => item.id === subscription.invoiceId);
-      if (invoice) invoice.status = 'failed';
-    }
-  }
-  writeDb(db);
   res.json({ ResultCode: 0, ResultDesc: 'Callback processed.' });
 }
 

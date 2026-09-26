@@ -1,6 +1,17 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL
-  || (typeof window !== 'undefined' ? `${window.location.protocol}//${window.location.hostname}:5100/api` : 'http://localhost:5100/api')
+const configuredApiBase = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, '')
 const sessionMarker = 'rentflow-session-present'
+
+function getApiBase() {
+  if (configuredApiBase) return configuredApiBase
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('NEXT_PUBLIC_API_URL must be configured with the deployed RentFlow API URL.')
+  }
+
+  return typeof window !== 'undefined'
+    ? `${window.location.protocol}//${window.location.hostname}:5100/api`
+    : 'http://localhost:5100/api'
+}
 
 export class ApiError extends Error {
   status: number
@@ -31,7 +42,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   options.signal?.addEventListener('abort', onAbort, { once: true })
   let response: Response
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await fetch(`${getApiBase()}${path}`, {
       ...options,
       credentials: 'include',
       signal: controller.signal,
@@ -61,7 +72,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 }
 
 export async function downloadProtected(path: string, filename: string) {
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(`${getApiBase()}${path}`, {
     credentials: 'include',
   })
   if (!response.ok) {
