@@ -57,7 +57,7 @@ async function main(): Promise<void> {
   await mongoose.connect(mongoUri);
   try {
     await new MongoDatabaseRepository().importDatabaseShape(parsed);
-    const counts = collectionKeys.map((key) => `${key}=${parsed[key].length}`).join(', ');
+    const counts = collectionKeys.map((key) => `${key}=${(parsed[key] || []).length}`).join(', ');
     console.log(`Imported JSON records into MongoDB (${counts}). Existing documents without matching IDs were left untouched.`);
   } finally {
     await mongoose.disconnect();

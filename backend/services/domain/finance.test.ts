@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseShape } from '../../models/store';
-import { calculateWaterCharge, completeMpesaTransaction, createCompletedPayment, createSubscriptionInvoice } from './finance';
+import { calculateWaterCharge, completeMpesaTransaction, createCompletedPayment, createSubscriptionInvoice, createTenantInvoice } from './finance';
 
 function database(): DatabaseShape {
   return {
@@ -32,6 +32,44 @@ test('rent payment reduces only the rent balance', () => {
   assert.equal(db.tenants[0].waterBalance, 1500);
   assert.equal(db.tenants[0].garbageBalance, 500);
   assert.equal(db.payments[0].category, 'rent');
+  assert.equal(db.ledgerEntries?.[0].credit, 5000);
+});
+
+test('tenant invoices total monthly charges and add ledger debits', () => {
+  const db = database();
+  const invoice = createTenantInvoice(db, {
+    landlordId: 'landlord_1',
+    tenantId: 'tenant_1',
+    month: '2026-10',
+    dueDate: '2026-10-05'
+  });
+
+  test('payments transition linked invoices from partial to paid', () => {
+    const db = database();
+    const invoice = createTenantInvoice(db, {
+      landlordId: 'landlord_1',
+      tenantId: 'tenant_1',
+      month: '2026-10',
+      dueDate: '2026-10-05'
+    });
+    createCompletedPayment(db, {
+      landlordId: 'landlord_1', tenantId: 'tenant_1', amount: 10000, category: 'rent',
+      method: 'Cash', reference: 'CASH-2', provider: 'manual', updatedByRole: 'landlord', updatedByName: 'Owner'
+    });
+    assert.equal(invoice.status, 'partially-paid');
+    assert.equal(invoice.amountPaid, 10000);
+    createCompletedPayment(db, {
+      landlordId: 'landlord_1', tenantId: 'tenant_1', amount: 12000, category: 'rent',
+      method: 'Cash', reference: 'CASH-3', provider: 'manual', updatedByRole: 'landlord', updatedByName: 'Owner'
+    });
+    assert.equal(invoice.status, 'paid');
+    assert.equal(invoice.balanceDue, 0);
+    assert.equal(invoice.amountPaid, invoice.total);
+  });
+  assert.equal(invoice.total, 22000);
+  assert.equal(invoice.lines.length, 3);
+  assert.equal(db.ledgerEntries?.filter((entry) => entry.invoiceId === invoice.id).length, 3);
+  assert.equal(db.tenantInvoices?.[0].status, 'issued');
 });
 
 test('garbage payment reduces only the optional garbage balance', () => {

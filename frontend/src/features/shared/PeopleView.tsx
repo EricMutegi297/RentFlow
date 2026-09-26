@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowLeftRight, Building2, Edit3, KeyRound, Plus, Printer, Save, Search, Trash2, UserMinus, Users, X } from 'lucide-react'
 import { EmptyState, SectionHeading } from '../../layouts/DashboardShell'
 import { currency, propertyName, shortDate } from '../../services/format'
@@ -59,21 +59,6 @@ export function PeopleView({ workspace, locked, onAction, caretakerMode = false,
       || (tenantFilter === 'vacated' && tenant.status === 'vacated')
     return matchesSearch && matchesFilter
   }), [tenantFilter, tenantSearch, workspace.tenants])
-
-  useEffect(() => {
-    if (!tenantForm.propertyId || !tenantForm.unitId) return
-    const unit = workspace.properties
-      .find((property) => property.id === tenantForm.propertyId)
-      ?.units.find((item) => item.id === tenantForm.unitId)
-    if (!unit) return
-    setTenantForm((current) => ({
-      ...current,
-      monthlyRent: String(unit.monthlyRent),
-      depositAmount: current.depositAmount === '' || current.depositAmount === '0'
-        ? String(unit.monthlyRent)
-        : current.depositAmount
-    }))
-  }, [tenantForm.propertyId, tenantForm.unitId, workspace.properties])
 
   const closeAssignment = () => {
     setAssignmentCaretakerId(null)

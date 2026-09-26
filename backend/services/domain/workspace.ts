@@ -3,6 +3,7 @@ import {
   AuditLog,
   Caretaker,
   DatabaseShape,
+  DocumentAsset,
   Landlord,
   PropertyUnit,
   Tenant,
@@ -56,7 +57,11 @@ export function sanitizeCaretaker(caretaker: Caretaker) {
 
 export function sanitizeTenant(tenant: Tenant) {
   const { password: _password, ...safeTenant } = tenant;
-  return safeTenant;
+  return { ...safeTenant, documents: sanitizeDocuments(tenant.documents) };
+}
+
+function sanitizeDocuments(documents?: DocumentAsset[]) {
+  return documents?.map(({ storageKey: _storageKey, storageProvider: _storageProvider, ...document }) => document);
 }
 
 export function getCaretakerPropertyIds(caretaker: Caretaker) {
@@ -224,7 +229,11 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
   const caretakerPropertyIds = actor.role === 'caretaker' ? actor.propertyIds || [] : [];
   const landlordProperties = db.properties
     .filter((property) => property.landlordId === landlord.id)
-    .map((property) => ({ ...property, units: property.units.map((unit) => normalizeUnit(unit)) }));
+    .map((property) => ({
+      ...property,
+      units: property.units.map((unit) => normalizeUnit(unit)),
+      documents: sanitizeDocuments(property.documents)
+    }));
   const properties = actor.role === 'caretaker'
     ? landlordProperties.filter((property) => caretakerPropertyIds.includes(property.id))
     : actor.role === 'tenant' && tenantScope
@@ -243,7 +252,8 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
       waterBalance: Number(tenant.waterBalance || 0),
       garbageBalance: Number(tenant.garbageBalance || 0),
       depositAmount: Number(tenant.depositAmount || 0),
-      depositBalance: Number(tenant.depositBalance ?? tenant.depositAmount ?? 0)
+      depositBalance: Number(tenant.depositBalance ?? tenant.depositAmount ?? 0),
+      documents: sanitizeDocuments(tenant.documents)
     }));
   const tenantIds = tenants.map((tenant) => tenant.id);
   const payments = db.payments
@@ -261,6 +271,7 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
   const maintenanceIssues = db.maintenanceIssues
     .filter((issue) => issue.landlordId === landlord.id && propertyIds.includes(issue.propertyId))
     .filter((issue) => actor.role !== 'tenant' || !issue.tenantId || issue.tenantId === actor.id)
+    .map((issue) => ({ ...issue, documents: sanitizeDocuments(issue.documents) }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const notices = db.notices
     .filter((notice) => notice.landlordId === landlord.id
@@ -305,6 +316,8 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
     tenants: tenants.map((tenant) => sanitizeTenant(tenant as Tenant)),
     caretakers: caretakers.map(sanitizeCaretaker),
     payments,
+    ledgerEntries: (db.ledgerEntries || []).filter((entry) => entry.landlordId === landlord.id && tenantIds.includes(entry.tenantId)).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
+    tenantInvoices: (db.tenantInvoices || []).filter((invoice) => invoice.landlordId === landlord.id && tenantIds.includes(invoice.tenantId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     waterBills,
     garbageBills,
     waterMeterReadings,
@@ -381,8 +394,8 @@ export function buildPlatformWorkspace(db: DatabaseShape, actor: { id: string; n
       };
 }
 
-export function sendWorkspace(res: Response, context: WorkspaceContext, message: string, status = 200) {
-  writeDb(context.db);
+export function sendWorkspace(res: Response, context: WorkspaceContext, message: string, status = 200, persist = true) {
+  if (persist) writeDb(context.db);
   res.status(status).json({ message, workspace: buildWorkspace(context.db, context.landlord, context.actor) });
 }
 

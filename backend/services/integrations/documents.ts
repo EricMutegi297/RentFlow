@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { Response } from 'express';
-import { Landlord, Payment, Property, Tenant, WaterBill } from '../../models/store';
+import { Landlord, Payment, Property, Tenant, TenantInvoice, WaterBill } from '../../models/store';
 
 const money = new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES' });
 
@@ -81,5 +81,28 @@ export function sendStatementPdf(
   if (waterBills.length > 0) {
     document.moveDown().fontSize(10).fillColor('#667085').text(`${waterBills.length} water bills are included in this reporting period.`);
   }
+
+  document.end();
+}
+
+export function sendTenantInvoicePdf(
+  res: Response,
+  invoice: TenantInvoice,
+  tenant: Tenant,
+  landlord: Landlord,
+  property?: Property
+) {
+  const document = startDocument(res, `${invoice.number}.pdf`, 'Tenant invoice');
+  row(document, 'Invoice number', invoice.number);
+  row(document, 'Billing month', invoice.month);
+  row(document, 'Due date', new Date(invoice.dueDate).toLocaleDateString('en-KE'));
+  row(document, 'Tenant', tenant.fullName);
+  row(document, 'Property', property?.name || 'Property');
+  document.moveDown().fontSize(12).fillColor('#172033').text('Charges');
+  document.moveDown(0.5);
+  invoice.lines.forEach((line) => row(document, line.description, money.format(line.amount)));
+  document.moveDown().strokeColor('#d7dde5').moveTo(48, document.y).lineTo(547, document.y).stroke();
+  document.moveDown().fontSize(13).fillColor('#172033').text(`Total: ${money.format(invoice.total)}`);
+  document.moveDown().fontSize(10).fillColor('#667085').text(`Issued by ${landlord.name} through RentFlow.`);
   document.end();
 }

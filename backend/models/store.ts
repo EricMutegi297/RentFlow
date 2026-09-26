@@ -57,6 +57,29 @@ export interface PropertyUnit {
   garbageFee?: number;
 }
 
+export type DocumentCategory =
+  | 'tenant-id'
+  | 'tenant-lease'
+  | 'property-photo'
+  | 'property-document'
+  | 'maintenance-photo';
+
+export interface DocumentAsset {
+  id: string;
+  landlordId: string;
+  entityType: 'tenant' | 'property' | 'maintenance';
+  entityId: string;
+  category: DocumentCategory;
+  filename: string;
+  mimeType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+  sizeBytes: number;
+  storageProvider: 'local' | 'cloudinary';
+  storageKey: string;
+  uploadedById: string;
+  uploadedByRole: UserRole;
+  uploadedAt: string;
+}
+
 export interface Property {
   id: string;
   landlordId: string;
@@ -67,6 +90,7 @@ export interface Property {
   garbageFee?: number;
   createdAt: string;
   units: PropertyUnit[];
+  documents?: DocumentAsset[];
 }
 
 export interface Tenant {
@@ -94,6 +118,7 @@ export interface Tenant {
   depositAmount?: number;
   depositBalance?: number;
   leaseDocumentUrl?: string;
+  documents?: DocumentAsset[];
   status?: 'active' | 'vacated';
   accountActive?: boolean;
   profileComplete?: boolean;
@@ -137,6 +162,7 @@ export interface Payment {
   id: string;
   landlordId: string;
   tenantId: string;
+  invoiceId?: string;
   amount: number;
   method: string;
   reference: string;
@@ -151,6 +177,49 @@ export interface Payment {
   updatedByRole: UserRole;
   updatedByName: string;
   createdAt: string;
+}
+
+export type LedgerCategory = 'rent' | 'water' | 'garbage' | 'deposit' | 'adjustment' | 'penalty' | 'credit';
+
+export interface LedgerEntry {
+  id: string;
+  landlordId: string;
+  tenantId: string;
+  invoiceId?: string;
+  paymentId?: string;
+  type: 'charge' | 'payment' | 'credit' | 'adjustment' | 'refund';
+  category: LedgerCategory;
+  description: string;
+  debit: number;
+  credit: number;
+  balanceAfter?: number;
+  reference?: string;
+  occurredAt: string;
+  createdAt: string;
+}
+
+export interface TenantInvoiceLine {
+  category: LedgerCategory;
+  description: string;
+  amount: number;
+}
+
+export interface TenantInvoice {
+  id: string;
+  landlordId: string;
+  tenantId: string;
+  propertyId: string;
+  unitId: string;
+  number: string;
+  month: string;
+  lines: TenantInvoiceLine[];
+  total: number;
+  amountPaid?: number;
+  balanceDue?: number;
+  dueDate: string;
+  status: 'issued' | 'partially-paid' | 'paid' | 'void';
+  createdAt: string;
+  paidAt?: string;
 }
 
 export interface WaterBill {
@@ -184,6 +253,7 @@ export interface MaintenanceIssue {
   assignedCaretakerId?: string;
   tenantId?: string;
   comments?: MaintenanceComment[];
+  documents?: DocumentAsset[];
   createdByRole: UserRole;
   createdByName: string;
   createdAt: string;
@@ -199,6 +269,10 @@ export interface Notice {
   targetTenantIds?: string[];
   delivery?: NoticeDelivery[];
   readByTenantIds?: string[];
+  eventKey?: string;
+  notificationType?: 'manual' | 'rent-due' | 'rent-overdue' | 'lease-expiry';
+  channels?: Array<'in-app' | 'email' | 'sms' | 'whatsapp'>;
+  deliveryStatus?: Record<string, 'pending' | 'delivered' | 'skipped' | 'failed'>;
   createdByRole: UserRole;
   createdByName: string;
   createdAt: string;
@@ -320,6 +394,8 @@ export interface DatabaseShape {
   tenants: Tenant[];
   caretakers: Caretaker[];
   payments: Payment[];
+  ledgerEntries?: LedgerEntry[];
+  tenantInvoices?: TenantInvoice[];
   waterBills: WaterBill[];
   garbageBills: GarbageBill[];
   maintenanceIssues: MaintenanceIssue[];
@@ -341,6 +417,8 @@ const defaultDb: DatabaseShape = {
   tenants: [],
   caretakers: [],
   payments: [],
+  ledgerEntries: [],
+  tenantInvoices: [],
   waterBills: [],
   garbageBills: [],
   maintenanceIssues: [],
@@ -491,7 +569,7 @@ export async function initializeStore() {
     if (process.env.NODE_ENV !== 'production') {
       fs.writeFileSync(dbFilePath, JSON.stringify(cachedDb, null, 2), 'utf-8');
     }
-    console.log(`MongoDB connected: ${mongoUri}`);
+    console.log('MongoDB connected.');
   } catch (error) {
     if (process.env.NODE_ENV === 'production') {
       throw new Error(`MongoDB is required in production and could not be initialized: ${error instanceof Error ? error.message : String(error)}`);
@@ -510,6 +588,26 @@ export function readDb(): DatabaseShape {
   }
 
   return cloneDb(cachedDb);
+}
+
+export function isMongoConnected() {
+  return mongoose.connection.readyState === 1;
+}
+
+export function mergeDbPatch(target: DatabaseShape, patch: Partial<DatabaseShape>) {
+  (Object.keys(patch) as Array<keyof DatabaseShape>).forEach((key) => {
+    const updates = patch[key];
+    if (!updates) return;
+    const collection = target[key] as Array<{ id: string }>;
+    const byId = new Map(collection.map((item) => [item.id, item]));
+    (updates as Array<{ id: string }>).forEach((item) => byId.set(item.id, item));
+    (target[key] as Array<{ id: string }>) = [...byId.values()];
+  });
+}
+
+export function mergeCachedDbPatch(patch: Partial<DatabaseShape>) {
+  if (!cachedDb) cachedDb = readFileDb();
+  mergeDbPatch(cachedDb, patch);
 }
 
 export function writeDb(data: DatabaseShape) {
