@@ -220,7 +220,7 @@ export default function RoleDashboardsApp() {
       await installPrompt.prompt()
       const result = await installPrompt.userChoice
       setInstallPrompt(null)
-      setMessage(result.outcome === 'accepted' ? 'RentFlow was added to your home screen.' : 'Installation was cancelled.')
+      setMessage(result.outcome === 'accepted' ? 'Nyumbara was added to your home screen.' : 'Installation was cancelled.')
       return
     }
     setMessage(/iphone|ipad|ipod/i.test(navigator.userAgent)
@@ -228,7 +228,7 @@ export default function RoleDashboardsApp() {
       : 'Open your browser menu and choose “Install app” or “Add to Home screen”.')
   }
 
-  if (restoring) return <main className="loading-screen"><img src="/rentflow-logo.png" alt="" /><LoaderCircle className="spin" size={24} /><span>Opening your workspace</span></main>
+  if (restoring) return <main className="loading-screen"><img src="/nyumbara-mark.svg" alt="" /><LoaderCircle className="spin" size={24} /><span>Opening your workspace</span></main>
 
   if (invitationToken && !workspace) return <CaretakerInviteScreen token={invitationToken} loading={loading} onComplete={(nextMessage) => { setInvitationToken(''); window.history.replaceState({}, '', window.location.pathname); setMessage(nextMessage) }} />
 

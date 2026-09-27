@@ -5,7 +5,7 @@ function getApiBase() {
   if (configuredApiBase) return configuredApiBase
 
   if (process.env.NODE_ENV === 'production') {
-    throw new Error('NEXT_PUBLIC_API_URL must be configured with the deployed RentFlow API URL.')
+    throw new Error('NEXT_PUBLIC_API_URL must be configured with the deployed Nyumbara API URL.')
   }
 
   return typeof window !== 'undefined'
@@ -53,7 +53,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('The request timed out. Check that RentFlow is running, then refresh the page.')
+      throw new Error('The request timed out. Check that Nyumbara is running, then refresh the page.')
     }
     throw error
   } finally {

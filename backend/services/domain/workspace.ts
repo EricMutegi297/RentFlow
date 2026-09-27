@@ -347,7 +347,7 @@ export function buildPlatformWorkspace(db: DatabaseShape, actor: { id: string; n
       return {
         currentUser: actor,
         platform: {
-          name: 'RentFlow Platform',
+          name: 'Nyumbara Platform',
           access: { status: 'active' as const, locked: false, daysLeft: 0, prompt: 'Platform administration' }
         },
         summary: {

@@ -37,8 +37,8 @@ export function DashboardShell<T extends string>({
     <div className="dashboard-shell">
       <aside className="sidebar">
         <div className="brand-lockup">
-          <img src="/rentflow-logo.png" alt="" className="brand-mark" />
-          <div><strong>RentFlow</strong><span>Property operations</span></div>
+          <img src="/nyumbara-mark.svg" alt="" className="brand-mark" />
+          <div><strong>Nyumbara</strong><span>Property operations</span></div>
         </div>
         <div className="workspace-identity">
           <span className="avatar">{workspace.currentUser.name.slice(0, 1).toUpperCase()}</span>
