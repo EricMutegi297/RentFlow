@@ -25,19 +25,19 @@ export async function sendPasswordReset(input: { email: string; name: string; to
     ? nodemailer.createTransport({ service: 'gmail', auth: { user: gmailUser, pass: process.env.GMAIL_APP_PASSWORD } })
     : nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT || 587), secure: process.env.SMTP_SECURE === 'true', auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD } });
   await transporter.sendMail({
-    from: process.env.EMAIL_FROM || gmailUser, to: input.email, subject: 'Reset your RentFlow password',
-    text: `Hello ${input.name},\n\nReset your RentFlow password here: ${url}\n\nThis link expires in 1 hour.`,
-    html: `<p>Hello ${input.name},</p><p><a href="${url}">Reset your RentFlow password</a></p><p>This link expires in 1 hour.</p>`
+    from: process.env.EMAIL_FROM || gmailUser, to: input.email, subject: 'Reset your Nyumbara password',
+    text: `Hello ${input.name},\n\nReset your Nyumbara password here: ${url}\n\nThis link expires in 1 hour.`,
+    html: `<p>Hello ${input.name},</p><p><a href="${url}">Reset your Nyumbara password</a></p><p>This link expires in 1 hour.</p>`
   });
   return { delivered: true, url };
 }
 
 export async function sendCaretakerInvitation(input: { email: string; name: string; token: string }) {
-  return sendInvitationEmail({ ...input, inviteType: 'caretaker', subject: 'Set up your RentFlow caretaker account', heading: 'Your RentFlow caretaker account is ready.' });
+  return sendInvitationEmail({ ...input, inviteType: 'caretaker', subject: 'Set up your Nyumbara caretaker account', heading: 'Your Nyumbara caretaker account is ready.' });
 }
 
 export async function sendTenantInvitation(input: { email: string; name: string; token: string }) {
-  return sendInvitationEmail({ ...input, inviteType: 'tenant', subject: 'Set up your RentFlow tenant account', heading: 'Your RentFlow tenant account is ready.' });
+  return sendInvitationEmail({ ...input, inviteType: 'tenant', subject: 'Set up your Nyumbara tenant account', heading: 'Your Nyumbara tenant account is ready.' });
 }
 
 async function sendInvitationEmail(input: { email: string; name: string; token: string; inviteType: 'caretaker' | 'tenant'; subject: string; heading: string }) {

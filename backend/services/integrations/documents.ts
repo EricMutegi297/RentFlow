@@ -9,7 +9,7 @@ function startDocument(res: Response, filename: string, title: string) {
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   const document = new PDFDocument({ margin: 48, size: 'A4' });
   document.pipe(res);
-  document.fontSize(22).fillColor('#172033').text('RentFlow');
+  document.fontSize(22).fillColor('#172033').text('Nyumbara');
   document.moveDown(0.25).fontSize(15).fillColor('#13795b').text(title);
   document.moveDown().strokeColor('#d7dde5').moveTo(48, document.y).lineTo(547, document.y).stroke();
   document.moveDown();
@@ -48,7 +48,7 @@ export function sendReceiptPdf(
   row(document, 'Method', payment.method);
   row(document, 'Reference', payment.reference);
   row(document, 'Status', payment.status || 'completed');
-  document.moveDown().fontSize(10).fillColor('#667085').text(`Issued by ${landlord.name} through RentFlow.`);
+  document.moveDown().fontSize(10).fillColor('#667085').text(`Issued by ${landlord.name} through Nyumbara.`);
   document.end();
 }
 
@@ -59,7 +59,7 @@ export function sendStatementPdf(
   payments: Payment[],
   waterBills: WaterBill[]
 ) {
-  const document = startDocument(res, `rentflow-statement-${new Date().toISOString().slice(0, 10)}.pdf`, 'Portfolio statement');
+  const document = startDocument(res, `nyumbara-statement-${new Date().toISOString().slice(0, 10)}.pdf`, 'Portfolio statement');
   row(document, 'Landlord', landlord.name);
   row(document, 'Generated', new Date().toLocaleString('en-KE'));
   row(document, 'Active tenants', String(tenants.filter((tenant) => tenant.status !== 'vacated').length));
@@ -103,6 +103,6 @@ export function sendTenantInvoicePdf(
   invoice.lines.forEach((line) => row(document, line.description, money.format(line.amount)));
   document.moveDown().strokeColor('#d7dde5').moveTo(48, document.y).lineTo(547, document.y).stroke();
   document.moveDown().fontSize(13).fillColor('#172033').text(`Total: ${money.format(invoice.total)}`);
-  document.moveDown().fontSize(10).fillColor('#667085').text(`Issued by ${landlord.name} through RentFlow.`);
+  document.moveDown().fontSize(10).fillColor('#667085').text(`Issued by ${landlord.name} through Nyumbara.`);
   document.end();
 }

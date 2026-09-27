@@ -105,7 +105,7 @@ router.post('/login', async (req, res) => {
     const actor = { id: identity.user.id, name: identity.name, role: 'super_admin' as const, landlordId: 'platform' as const };
     const token = createAccessToken({ sub: identity.user.id, role: identity.role, landlordId: 'platform' });
     setAccessCookie(res, token);
-    res.json({ message: 'Welcome to the RentFlow administration console.', workspace: buildPlatformWorkspace(db, actor) });
+    res.json({ message: 'Welcome to the Nyumbara administration console.', workspace: buildPlatformWorkspace(db, actor) });
     return;
   }
   const landlord = db.landlords.find((item) => item.id === identity.landlordId);
@@ -130,7 +130,7 @@ router.post('/login', async (req, res) => {
 
   const token = createAccessToken({ sub: identity.user.id, role: identity.role, landlordId: identity.landlordId });
   setAccessCookie(res, token);
-  res.json({ message: 'Welcome back to RentFlow.', workspace: buildWorkspace(db, landlord, actor) });
+  res.json({ message: 'Welcome back to Nyumbara.', workspace: buildWorkspace(db, landlord, actor) });
 });
 
 router.post('/forgot-password', async (req, res) => {

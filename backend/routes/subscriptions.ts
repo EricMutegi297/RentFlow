@@ -32,14 +32,14 @@ router.post('/subscribe', async (req: AuthenticatedRequest, res) => {
   try {
     const platformConfig = platformMpesaConfig();
     if (!platformConfig) {
-      res.status(503).json({ message: 'RentFlow subscription M-Pesa is not configured. Contact the system administrator.' });
+      res.status(503).json({ message: 'Nyumbara subscription M-Pesa is not configured. Contact the system administrator.' });
       return;
     }
     const provider = await initiateStkPush({
       amount: plan.amount,
       phone,
       accountReference: context.landlord.id,
-      description: `RentFlow ${plan.label}`,
+      description: `Nyumbara ${plan.label}`,
       landlordConfig: platformConfig
     });
     const transaction: MpesaTransaction = {

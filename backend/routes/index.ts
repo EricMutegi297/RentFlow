@@ -16,7 +16,7 @@ const router = Router();
 router.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    app: 'RentFlow API',
+    app: 'Nyumbara API',
     version: '3.0.0',
     modules: [
       'secure-authentication',
@@ -40,7 +40,7 @@ router.get('/health', (_req, res) => {
 
 router.get('/roadmap', (_req, res) => {
   res.json({
-    message: 'RentFlow professional operations suite is active.',
+    message: 'Nyumbara professional operations suite is active.',
     externalConfiguration: [
       'Daraja credentials and a public HTTPS callback URL are required for live M-Pesa transactions.',
       'Set MPESA_MODE=live after sandbox certification.'

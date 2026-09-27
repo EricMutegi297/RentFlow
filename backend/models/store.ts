@@ -458,7 +458,7 @@ function migrateSensitiveData(data: DatabaseShape) {
   if (data.superAdmins.length === 0 && adminEmail && adminPassword) {
     data.superAdmins.push({
       id: 'super-admin-primary',
-      name: process.env.SUPER_ADMIN_NAME?.trim() || 'RentFlow Administrator',
+      name: process.env.SUPER_ADMIN_NAME?.trim() || 'Nyumbara Administrator',
       username: process.env.SUPER_ADMIN_USERNAME?.trim() || adminEmail.split('@')[0],
       email: adminEmail,
       password: isPasswordHash(adminPassword) ? adminPassword : hashSync(adminPassword, 12),

@@ -1,7 +1,7 @@
 {
   "name": "rentflow-backend",
   "version": "1.0.0",
-  "description": "RentFlow backend API",
+  "description": "Nyumbara backend API",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch server.ts",

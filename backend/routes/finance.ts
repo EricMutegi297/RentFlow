@@ -612,7 +612,7 @@ router.get('/reports/summary.csv', (req: AuthenticatedRequest, res) => {
   });
   const csv = rows.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n');
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="rentflow-summary.csv"');
+  res.setHeader('Content-Disposition', 'attachment; filename="nyumbara-summary.csv"');
   res.send(csv);
 });
 
@@ -630,7 +630,7 @@ router.get('/reports/payments.csv', (req: AuthenticatedRequest, res) => {
       payment.category, String(payment.amount), payment.method, payment.reference, payment.status || 'completed'
     ]));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="rentflow-payments.csv"');
+  res.setHeader('Content-Disposition', 'attachment; filename="nyumbara-payments.csv"');
   res.send(rows.map((row) => row.map(csvValue).join(',')).join('\n'));
 });
 
@@ -649,7 +649,7 @@ router.get('/reports/water.csv', (req: AuthenticatedRequest, res) => {
       String(bill.amount), String(bill.amountPaid || 0), bill.status
     ]));
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="rentflow-water-bills.csv"');
+  res.setHeader('Content-Disposition', 'attachment; filename="nyumbara-water-bills.csv"');
   res.send(rows.map((row) => row.map(csvValue).join(',')).join('\n'));
 });
 

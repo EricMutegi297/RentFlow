@@ -22,7 +22,7 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
   ]
   return <DashboardShell workspace={workspace} active={active} nav={nav} loading={loading} onNavigate={setActive} onRefresh={onRefresh} onLogout={onLogout}>
     {active === 'overview' && <main>
-      <SectionHeading title="Platform health" description="A secure view of RentFlow operations across every landlord workspace." />
+      <SectionHeading title="Platform health" description="A secure view of Nyumbara operations across every landlord workspace." />
       <div className="metrics-grid">
         <Metric label="Landlord accounts" value={workspace.summary.landlords} detail={`${workspace.summary.activeLandlords} active`} />
         <Metric label="Properties" value={workspace.summary.properties} />

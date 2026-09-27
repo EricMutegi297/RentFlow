@@ -57,7 +57,7 @@ app.use('/api', rateLimit({
 
 app.get('/', (_req, res) => {
   res.json({
-    name: 'RentFlow API',
+    name: 'Nyumbara API',
     status: 'running',
     description: 'Rental management foundation for landlords, tenants, caretakers, rent, and water billing.'
   });
@@ -102,6 +102,6 @@ export async function startServer() {
   await initializeStore();
 
   app.listen(PORT, () => {
-    console.log(`RentFlow API running on http://localhost:${PORT}`);
+    console.log(`Nyumbara API running on http://localhost:${PORT}`);
   });
 }

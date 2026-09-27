@@ -1,5 +1,5 @@
-const CACHE_NAME = 'rentflow-shell-v1'
-const APP_SHELL = ['/', '/rentflow-logo.png', '/favicon.svg', '/manifest.json']
+const CACHE_NAME = 'nyumbara-shell-v1'
+const APP_SHELL = ['/', '/nyumbara-mark.svg', '/favicon.svg', '/manifest.json']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)))

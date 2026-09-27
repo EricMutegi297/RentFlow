@@ -49,7 +49,7 @@ function addNotification(db: DatabaseShape, tenant: Tenant, input: Pick<Notice, 
       sms: process.env.NOTIFICATION_SMS_ENABLED === 'true' ? 'pending' : 'skipped'
     },
     createdByRole: 'landlord',
-    createdByName: 'RentFlow automated notifications',
+    createdByName: 'Nyumbara automated notifications',
     createdAt: now
   };
   db.notices.push(notice);
@@ -91,7 +91,7 @@ export function generateAutomatedNotifications(db: DatabaseShape, now = new Date
         eventKey: `rent-overdue-3:${tenant.id}:${today}`,
         notificationType: 'rent-overdue',
         title: 'Rent payment overdue',
-        message: `Your RentFlow account has an outstanding balance of KES ${balance.toLocaleString('en-KE')}.`
+        message: `Your Nyumbara account has an outstanding balance of KES ${balance.toLocaleString('en-KE')}.`
       });
     }
     if (tenant.leaseEnd) {

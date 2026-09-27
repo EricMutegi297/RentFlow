@@ -1,6 +1,6 @@
-# RentFlow
+# Nyumbara
 
-RentFlow is a role-based rental operations system for landlord admins, caretakers, and tenants. The landlord account is the administrator of its own workspace; there is no separate workspace-admin role. A separate super-admin role is reserved for platform-wide administration. The current implementation uses Next.js, React, TypeScript, Express, and MongoDB with a local JSON fallback for development.
+Nyumbara is a role-based rental operations system for landlord admins, caretakers, and tenants. The landlord account is the administrator of its own workspace; there is no separate workspace-admin role. A separate super-admin role is reserved for platform-wide administration. The current implementation uses Next.js, React, TypeScript, Express, and MongoDB with a local JSON fallback for development. The production website uses `nyumbara.com`.
 
 ## Modules
 
@@ -99,31 +99,31 @@ The frontend and API deploy as separate services. The repository includes a Rend
 
 1. Import this GitHub repository in Vercel and set **Root Directory** to `frontend`.
 2. Keep the framework as Next.js. Use `npm ci` for install and `npm run build` for build.
-3. Add the production environment variable `NEXT_PUBLIC_API_URL` with the API origin and `/api` suffix, for example `https://api.rentflow.com/api`. Do not include a trailing slash.
-4. Add the app’s production domain to Vercel and redeploy after changing environment variables.
+3. Add the production environment variable `NEXT_PUBLIC_API_URL` with the API origin and `/api` suffix: `https://api.nyumbara.com/api`. Do not include a trailing slash.
+4. Add `nyumbara.com` as the production domain in Vercel and configure the DNS records Vercel provides at your domain registrar. Optionally add `www.nyumbara.com` and redirect it to the primary domain. Redeploy after changing environment variables.
 
 ### Render API
 
 1. In Render, create a new Blueprint instance from this GitHub repository and select the root `render.yaml`.
 2. Provide the Blueprint’s prompted secret values. `MONGODB_URI` must point to a production MongoDB database; use a strong random `JWT_SECRET` and `DOCUMENT_DOWNLOAD_SIGNING_SECRET` (at least 32 characters each).
-3. Set `FRONTEND_URL` to the exact HTTPS origin of the Vercel app, without a path. Multiple origins may be comma-separated. Only these origins are allowed by production CORS.
+3. Set `FRONTEND_URL` to `https://nyumbara.com` (the exact HTTPS origin of the Vercel app, without a path). Multiple origins may be comma-separated. Only these origins are allowed by production CORS.
 4. Set the Cloudinary credentials for production document storage. The API refuses to start in production with local document storage or incomplete Cloudinary configuration.
-5. Set a custom API domain such as `api.rentflow.com`, add it to Render, and configure its DNS as Render instructs. Render supplies `PORT` to the service; the Blueprint’s health check is `/api/health`.
-6. Configure Vercel’s `NEXT_PUBLIC_API_URL` to the final custom API URL and redeploy the frontend.
+5. Set the API custom domain to `api.nyumbara.com`, add it to Render, and configure its DNS as Render instructs. Render supplies `PORT` to the service; the Blueprint’s health check is `/api/health`.
+6. Configure Vercel’s `NEXT_PUBLIC_API_URL` to `https://api.nyumbara.com/api` and redeploy the frontend.
 
-Use app/API custom domains under the same registrable domain (for example `app.rentflow.com` and `api.rentflow.com`) so the browser’s secure session cookie works with the existing `SameSite=Lax` policy. Do not set `MPESA_MODE=live` until the Daraja credentials, callback URL, and production approval are ready. Email settings (`GMAIL_*` or `SMTP_*`) are optional until password-reset email delivery is enabled.
+Keep the frontend and API under the same registrable domain (`nyumbara.com` and `api.nyumbara.com`) so the browser’s secure session cookie works with the existing `SameSite=Lax` policy. Do not set `MPESA_MODE=live` until the Daraja credentials, callback URL, and production approval are ready. Email settings (`GMAIL_*` or `SMTP_*`) are optional until password-reset email delivery is enabled.
 
 The Render Blueprint does not contain credentials. Vercel/Render GitHub linking, DNS, production database creation, and secret entry must be completed in the respective provider dashboards; these require account access and values that should not be committed to the repository.
 
 ### MongoDB Atlas production database
 
 1. Create a dedicated production Atlas project and a production cluster in a region close to the Render API region. Use a paid cluster tier that supports the backup and availability features required by your service; confirm current Atlas region/tier availability in the Atlas console.
-2. In **Database Access**, create a dedicated application database user with a unique strong password and only `readWrite` access to the RentFlow database (for example, `rentflow`). Do not use an Atlas organization/project owner account as the app user.
+2. In **Database Access**, create a dedicated application database user with a unique strong password and only `readWrite` access to the existing application database (for example, `rentflow`). The database name is an internal deployment setting and is intentionally not changed by the website rebrand. Do not use an Atlas organization/project owner account as the app user.
 3. In **Network Access**, add the Render API service's outbound IP addresses as exact `/32` entries (or the narrowest CIDR ranges Render explicitly lists for that service). Confirm the outbound addresses and their stability for the selected Render plan before configuring the allowlist. Do not use `0.0.0.0/0` as a production shortcut. If the Render plan cannot provide a sufficiently stable egress range, select an appropriate stable egress option before production.
-4. In Atlas, select **Connect → Drivers** and copy the SRV connection URI. Set the database path to the RentFlow database and keep TLS enabled, for example:
+4. In Atlas, select **Connect → Drivers** and copy the SRV connection URI. Keep the existing database path and TLS enabled, for example:
 
    ```text
-   mongodb+srv://<app-user>:<URL-encoded-password>@<cluster-host>/rentflow?retryWrites=true&w=majority&appName=RentFlow
+   mongodb+srv://<app-user>:<URL-encoded-password>@<cluster-host>/rentflow?retryWrites=true&w=majority&appName=Nyumbara
    ```
 
    URL-encode reserved characters in the username or password. Store the URI only as Render's secret `MONGODB_URI`; never commit it to `.env.example`, source control, tickets, or logs. The API now logs only a connection status, not the URI.
@@ -145,16 +145,16 @@ On startup, legacy MongoDB records that are missing an application `id` are assi
 
 `MPESA_MODE=simulation` completes local transactions without contacting Safaricom. For sandbox or live use, configure the Daraja consumer key, consumer secret, shortcode, passkey, and a public HTTPS callback URL, then set `MPESA_MODE=live`. Use `MPESA_ENV=sandbox` until the Daraja application is approved for production.
 
-Each landlord can instead connect an individual PayBill or Till from the landlord overview screen. Set `MPESA_CONFIG_ENCRYPTION_KEY` to a random secret of at least 32 characters before saving landlord credentials. RentFlow encrypts each consumer key, consumer secret, and passkey at rest; they are never returned to the browser. Tenant STK requests use the landlord account associated with the tenant, while local simulation remains available when no landlord account is configured.
+Each landlord can instead connect an individual PayBill or Till from the landlord overview screen. Set `MPESA_CONFIG_ENCRYPTION_KEY` to a random secret of at least 32 characters before saving landlord credentials. Nyumbara encrypts each consumer key, consumer secret, and passkey at rest; they are never returned to the browser. Tenant STK requests use the landlord account associated with the tenant, while local simulation remains available when no landlord account is configured.
 
-RentFlow subscription payments use the platform's own PayBill/Till and are separate from landlord tenant collections. Configure these server variables to enable real subscription prompts:
+Nyumbara subscription payments use the platform's own PayBill/Till and are separate from landlord tenant collections. Configure these server variables to enable real subscription prompts:
 
 ```env
 MPESA_PLATFORM_CONSUMER_KEY=...
 MPESA_PLATFORM_CONSUMER_SECRET=...
 MPESA_PLATFORM_SHORTCODE=...
 MPESA_PLATFORM_PASSKEY=...
-MPESA_PLATFORM_CALLBACK_URL=https://your-domain.example/api/mpesa/callback
+MPESA_PLATFORM_CALLBACK_URL=https://api.nyumbara.com/api/mpesa/callback
 MPESA_PLATFORM_ENV=sandbox
 ```
 
