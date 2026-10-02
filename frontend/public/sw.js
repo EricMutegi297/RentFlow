@@ -12,5 +12,20 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET' || !event.request.url.startsWith(self.location.origin)) return
-  event.respondWith(fetch(event.request).catch(() => caches.match(event.request)))
+  event.respondWith(
+    fetch(event.request).catch(async () => {
+      const cachedResponse = await caches.match(event.request)
+      if (cachedResponse) return cachedResponse
+
+      if (event.request.mode === 'navigate') {
+        const appShell = await caches.match('/')
+        if (appShell) return appShell
+      }
+
+      return new Response('Network unavailable.', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+      })
+    })
+  )
 })
