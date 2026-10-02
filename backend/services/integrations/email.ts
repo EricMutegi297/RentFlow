@@ -7,14 +7,20 @@ function configured() {
   );
 }
 
+function frontendUrl() {
+  const configuredUrl = process.env.FRONTEND_URL
+    ?.split(',')
+    .map((origin) => origin.trim())
+    .find(Boolean);
+  return (configuredUrl || 'http://localhost:5173').replace(/\/$/, '');
+}
+
 function invitationUrl(token: string) {
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-  return `${frontendUrl.replace(/\/$/, '')}/?caretakerInvite=${encodeURIComponent(token)}`;
+  return `${frontendUrl()}/?caretakerInvite=${encodeURIComponent(token)}`;
 }
 
 function resetUrl(token: string) {
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-  return `${frontendUrl.replace(/\/$/, '')}/?passwordReset=${encodeURIComponent(token)}`;
+  return `${frontendUrl()}/?passwordReset=${encodeURIComponent(token)}`;
 }
 
 export async function sendPasswordReset(input: { email: string; name: string; token: string }) {
