@@ -30,6 +30,7 @@ router.get('/health', (_req, res) => {
       'rent-water-and-garbage-ledger',
       'meter-based-water-billing',
       'mpesa-payments',
+      'flutterwave-card-payments',
       'maintenance-workflows',
       'notice-delivery',
       'pdf-receipts-and-reports',
