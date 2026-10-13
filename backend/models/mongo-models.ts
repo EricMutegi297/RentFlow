@@ -81,6 +81,13 @@ const mpesaConfigSchema = new Schema<NonNullable<Landlord['mpesaConfig']>>({
   updatedAt: { type: String, required: true }
 }, { ...schemaOptions, _id: false });
 
+const cardPaymentConfigSchema = new Schema<NonNullable<Landlord['cardPaymentConfig']>>({
+  secretKeyEncrypted: { type: String, required: true },
+  environment: { type: String, required: true, enum: ['sandbox', 'production'] },
+  enabled: { type: Boolean, required: true },
+  updatedAt: { type: String, required: true }
+}, { ...schemaOptions, _id: false });
+
 const landlordSchema = new Schema<Landlord>({
   ...identity,
   ...loginOtpFields,
@@ -99,12 +106,7 @@ const landlordSchema = new Schema<Landlord>({
   passwordResetTokenHash: { type: String },
   passwordResetExpiresAt: { type: String },
   mpesaConfig: { type: mpesaConfigSchema },
-  cardPaymentConfig: {
-    secretKeyEncrypted: { type: String, required: true },
-    environment: { type: String, required: true, enum: ['sandbox', 'production'] },
-    enabled: { type: Boolean, required: true },
-    updatedAt: { type: String, required: true }
-  }
+  cardPaymentConfig: { type: cardPaymentConfigSchema }
 }, schemaOptions);
 landlordSchema.index({ email: 1 }, { unique: true });
 landlordSchema.index({ username: 1 }, { unique: true, sparse: true });
@@ -473,7 +475,7 @@ const cardPaymentTransactionSchema = new Schema<CardPaymentTransaction>({
   paidByTenantName: { type: String },
   purpose: { type: String, required: true, enum: ['rent', 'water', 'garbage', 'deposit', 'agreement', 'arrears'] },
   amount: { type: Number, required: true, min: 0 },
-  txRef: { type: String, required: true, unique: true },
+  txRef: { type: String, required: true },
   providerTransactionId: { type: String },
   status: { type: String, required: true, enum: ['pending', 'completed', 'failed'] },
   initiatedById: { type: String, required: true },
