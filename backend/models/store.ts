@@ -25,6 +25,8 @@ export interface SuperAdmin extends LoginOtpFields {
   password: string;
   role: 'super_admin';
   createdAt: string;
+  passwordResetTokenHash?: string;
+  passwordResetExpiresAt?: string;
 }
 
 export interface Landlord extends LoginOtpFields {

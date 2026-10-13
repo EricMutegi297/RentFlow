@@ -363,7 +363,7 @@ router.post('/forgot-password', async (req, res) => {
   }
   const db = readDb();
   const identity = findByIdentifier(db, parsed.data.identifier);
-  if (identity?.role !== 'super_admin' && identity?.user.email) {
+  if (identity?.user.email) {
     const token = crypto.randomBytes(32).toString('hex');
     identity.user.passwordResetTokenHash = hashInvitationToken(token);
     identity.user.passwordResetExpiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -388,7 +388,7 @@ router.post('/reset-password', async (req, res) => {
   const parsed = resetSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: validationMessage(parsed.error) }); return; }
   const db = readDb();
-  const collections = [db.landlords, db.coOwners, db.caretakers, db.tenants];
+  const collections = [db.superAdmins, db.landlords, db.coOwners, db.caretakers, db.tenants];
   const user = collections.flat().find((item) => item.passwordResetTokenHash === hashInvitationToken(parsed.data.token));
   if (!user || !user.passwordResetExpiresAt || new Date(user.passwordResetExpiresAt).getTime() <= Date.now()) {
     res.status(400).json({ message: 'This password reset link is invalid or has expired.' }); return;
