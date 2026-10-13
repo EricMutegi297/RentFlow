@@ -92,6 +92,42 @@ export default function RoleDashboardsApp() {
   }, [])
 
   useEffect(() => {
+    if (!workspace || !('landlord' in workspace)) return
+    const params = new URLSearchParams(window.location.search)
+    if (!params.has('cardPayment')) return
+    const txRef = params.get('tx_ref') || ''
+    const transactionId = params.get('transaction_id') || ''
+    const status = params.get('status') || ''
+    params.delete('cardPayment')
+    params.delete('tx_ref')
+    params.delete('transaction_id')
+    params.delete('status')
+    const query = params.toString()
+    window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}`)
+
+    if (!txRef || !transactionId || (status && status !== 'successful')) {
+      window.setTimeout(() => setMessage('Card checkout was not completed. No payment was recorded.'), 0)
+      return
+    }
+    const timeout = window.setTimeout(() => {
+      setLoading(true)
+      setError('')
+      void apiRequest<ActionResponse>(`/landlords/${workspace.landlord.id}/payments/card/verify`, {
+        method: 'POST',
+        body: JSON.stringify({ txRef, transactionId })
+      }).then((data) => {
+        setWorkspace(data.workspace)
+        setMessage(data.message)
+      }).catch((verificationError) => {
+        setError(verificationError instanceof Error ? verificationError.message : 'Card payment verification failed.')
+      }).finally(() => {
+        setLoading(false)
+      })
+    }, 0)
+    return () => window.clearTimeout(timeout)
+  }, [workspace])
+
+  useEffect(() => {
     if (!workspace || !('landlord' in workspace) || workspace.currentUser.role !== 'tenant' ||
       workspace.currentUser.agreementUploaded || !workspace.currentUser.agreementUploadDueAt) return
     const dueAt = new Date(workspace.currentUser.agreementUploadDueAt).getTime()

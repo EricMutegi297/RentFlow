@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseShape } from '../../models/store';
-import { calculateWaterCharge, completeMpesaTransaction, createCompletedPayment, createSubscriptionInvoice, createTenantInvoice } from './finance';
+import { calculateWaterCharge, completeCardPaymentTransaction, completeMpesaTransaction, createCompletedPayment, createSubscriptionInvoice, createTenantInvoice } from './finance';
 
 function database(): DatabaseShape {
   return {
@@ -110,6 +110,37 @@ test('garbage payment reduces only the optional garbage balance', () => {
   createCompletedPayment(db, {
     landlordId: 'landlord_1', tenantId: 'tenant_1', amount: 300, category: 'garbage', method: 'M-Pesa', reference: 'MPESA-1',
     provider: 'mpesa', updatedByRole: 'tenant', updatedByName: 'Tenant'
+  });
+
+  test('verified card arrears payments allocate across balances and create card receipts', () => {
+    const db = database();
+    db.tenants[0].depositBalance = 1000;
+    db.tenants[0].agreementFeeBalance = 500;
+    const transaction = {
+      id: 'card_1',
+      landlordId: 'landlord_1',
+      tenantId: 'tenant_1',
+      paidByTenantId: 'tenant_1',
+      paidByTenantName: 'Tenant',
+      purpose: 'arrears' as const,
+      amount: 21500,
+      txRef: 'NYU-test',
+      status: 'pending' as const,
+      initiatedById: 'tenant_1',
+      initiatedByRole: 'tenant' as const,
+      initiatedByName: 'Tenant',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    };
+    db.cardPaymentTransactions = [transaction];
+
+    completeCardPaymentTransaction(db, transaction, 'flutterwave-123');
+
+    assert.equal(transaction.status, 'completed');
+    assert.equal(db.tenants[0].balance, 0);
+    assert.equal(db.tenants[0].depositBalance, 0);
+    assert.equal(db.tenants[0].agreementFeeBalance, 0);
+    assert.deepEqual(db.payments.map((payment) => payment.category), ['rent', 'deposit', 'agreement']);
+    assert.ok(db.payments.every((payment) => payment.provider === 'card' && payment.reference === 'flutterwave-123'));
   });
 
   test('subscription payment stays pending until the provider callback', () => {

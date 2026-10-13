@@ -1,6 +1,7 @@
 import { model, models, Schema } from 'mongoose';
 import type {
   AuditLog,
+  CardPaymentTransaction,
   LedgerEntry,
   Caretaker,
   CoOwner,
@@ -97,7 +98,13 @@ const landlordSchema = new Schema<Landlord>({
   subscriptionEndsAt: { type: String },
   passwordResetTokenHash: { type: String },
   passwordResetExpiresAt: { type: String },
-  mpesaConfig: { type: mpesaConfigSchema }
+  mpesaConfig: { type: mpesaConfigSchema },
+  cardPaymentConfig: {
+    secretKeyEncrypted: { type: String, required: true },
+    environment: { type: String, required: true, enum: ['sandbox', 'production'] },
+    enabled: { type: Boolean, required: true },
+    updatedAt: { type: String, required: true }
+  }
 }, schemaOptions);
 landlordSchema.index({ email: 1 }, { unique: true });
 landlordSchema.index({ username: 1 }, { unique: true, sparse: true });
@@ -246,7 +253,7 @@ const paymentSchema = new Schema<Payment>({
   receiptNumber: { type: String, required: true },
   category: { type: String, required: true, enum: ['rent', 'water', 'garbage', 'deposit', 'agreement'] },
   status: { type: String, enum: ['pending', 'completed', 'failed'] },
-  provider: { type: String, enum: ['manual', 'mpesa'] },
+  provider: { type: String, enum: ['manual', 'mpesa', 'card'] },
   phone: { type: String },
   checkoutRequestId: { type: String },
   paidByTenantId: { type: String },
@@ -458,6 +465,27 @@ mpesaTransactionSchema.index({ checkoutRequestId: 1 }, { unique: true, sparse: t
 mpesaTransactionSchema.index({ merchantRequestId: 1 }, { sparse: true });
 mpesaTransactionSchema.index({ receiptNumber: 1 }, { sparse: true });
 
+const cardPaymentTransactionSchema = new Schema<CardPaymentTransaction>({
+  ...identity,
+  landlordId: { type: String, required: true },
+  tenantId: { type: String, required: true },
+  paidByTenantId: { type: String },
+  paidByTenantName: { type: String },
+  purpose: { type: String, required: true, enum: ['rent', 'water', 'garbage', 'deposit', 'agreement', 'arrears'] },
+  amount: { type: Number, required: true, min: 0 },
+  txRef: { type: String, required: true, unique: true },
+  providerTransactionId: { type: String },
+  status: { type: String, required: true, enum: ['pending', 'completed', 'failed'] },
+  initiatedById: { type: String, required: true },
+  initiatedByRole: { type: String, required: true, enum: ['landlord', 'co_owner', 'caretaker', 'tenant'] },
+  initiatedByName: { type: String, required: true },
+  resultDescription: { type: String },
+  createdAt: { type: String, required: true },
+  completedAt: { type: String }
+}, schemaOptions);
+cardPaymentTransactionSchema.index({ landlordId: 1, createdAt: -1 });
+cardPaymentTransactionSchema.index({ txRef: 1 }, { unique: true });
+
 const subscriptionPaymentSchema = new Schema<SubscriptionPayment>({
   ...identity,
   landlordId: { type: String, required: true },
@@ -506,5 +534,6 @@ export const NoticeModel = models.RentflowNotice || model<Notice>('RentflowNotic
 export const WaterMeterReadingModel = models.RentflowWaterMeterReading || model<WaterMeterReading>('RentflowWaterMeterReading', waterMeterReadingSchema, 'waterMeterReadings');
 export const AuditLogModel = models.RentflowAuditLog || model<AuditLog>('RentflowAuditLog', auditLogSchema, 'auditLogs');
 export const MpesaTransactionModel = models.RentflowMpesaTransaction || model<MpesaTransaction>('RentflowMpesaTransaction', mpesaTransactionSchema, 'mpesaTransactions');
+export const CardPaymentTransactionModel = models.RentflowCardPaymentTransaction || model<CardPaymentTransaction>('RentflowCardPaymentTransaction', cardPaymentTransactionSchema, 'cardPaymentTransactions');
 export const SubscriptionPaymentModel = models.RentflowSubscriptionPayment || model<SubscriptionPayment>('RentflowSubscriptionPayment', subscriptionPaymentSchema, 'subscriptionPayments');
 export const SubscriptionInvoiceModel = models.RentflowSubscriptionInvoice || model<SubscriptionInvoice>('RentflowSubscriptionInvoice', subscriptionInvoiceSchema, 'subscriptionInvoices');

@@ -109,7 +109,7 @@ export type Payment = {
   receiptNumber: string
   method: string
   reference: string
-  provider?: 'manual' | 'mpesa'
+  provider?: 'manual' | 'mpesa' | 'card'
   status?: 'pending' | 'completed' | 'failed'
   createdAt: string
 }
@@ -198,7 +198,8 @@ export type Notice = {
 
 export type Workspace = {
   currentUser: CurrentUser
-  landlord: { id: string; name: string; email: string; plan: string; access: Access; subscriptionEndsAt?: string; mpesa?: { configured: boolean; enabled: boolean; shortcode?: string; environment?: string } }
+  landlord: { id: string; name: string; email: string; plan: string; access: Access; subscriptionEndsAt?: string; mpesa?: { configured: boolean; enabled: boolean; shortcode?: string; environment?: string }; cardPayments?: { configured: boolean; enabled: boolean; environment?: string } }
+  paymentMethods: { mpesa: boolean; card: boolean }
   access: Access
   summary: {
     properties: number

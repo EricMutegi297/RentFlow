@@ -10,6 +10,11 @@ type OverviewDestination = 'finance' | 'properties' | 'leases' | 'operations'
 export function OverviewView({ workspace, onAction, onNavigate }: { workspace: Workspace; onAction: WorkspaceAction; onNavigate: (view: OverviewDestination) => void }) {
   const [phone, setPhone] = useState('')
   const [mpesa, setMpesa] = useState({ shortcode: workspace.landlord.mpesa?.shortcode || '', consumerKey: '', consumerSecret: '', passkey: '', callbackUrl: '', environment: workspace.landlord.mpesa?.environment || 'sandbox', enabled: true })
+  const [cardPayment, setCardPayment] = useState({
+    secretKey: '',
+    environment: workspace.landlord.cardPayments?.environment || 'sandbox',
+    enabled: workspace.landlord.cardPayments?.enabled || false
+  })
   const operationalActivity = workspace.auditLogs.filter((event) => event.action !== 'signed-in')
   const vacantUnits = Math.max(0, workspace.summary.units - workspace.summary.occupiedUnits)
   const activeTenants = workspace.tenants.filter((tenant) => tenant.status !== 'vacated')
@@ -150,6 +155,22 @@ export function OverviewView({ workspace, onAction, onNavigate }: { workspace: W
         <label><span>Passkey</span><input type="password" value={mpesa.passkey} onChange={(event) => setMpesa({ ...mpesa, passkey: event.target.value })} /></label>
       </div>
       <div className="form-actions"><button className="primary-button" disabled={!mpesa.shortcode || !mpesa.consumerKey || !mpesa.consumerSecret || !mpesa.passkey || !mpesa.callbackUrl} onClick={() => void onAction('/mpesa-config', { ...mpesa, enabled: true })}>{workspace.landlord.mpesa?.configured ? 'Update M-Pesa account' : 'Connect M-Pesa account'}</button><span className="muted">{workspace.landlord.mpesa?.configured ? `${workspace.landlord.mpesa.environment} account configured` : 'No landlord account connected yet.'}</span></div>
+    </section>}
+
+    {workspace.currentUser.role === 'landlord' && <section className="panel form-panel"><SectionHeading title="Local bank card settlement" description="Connect this landlord's Flutterwave merchant account. Use a test key in sandbox or a live key in production; Flutterwave determines the checkout environment from the key." />
+      <div className="form-grid two-columns">
+        <label><span>Flutterwave environment</span><select value={cardPayment.environment} onChange={(event) => setCardPayment({ ...cardPayment, environment: event.target.value })}><option value="sandbox">Test / sandbox</option><option value="production">Live / production</option></select></label>
+        <label><span>Flutterwave secret key</span><input type="password" autoComplete="new-password" placeholder={workspace.landlord.cardPayments?.configured ? 'Leave blank to keep the saved key' : 'Enter your merchant secret key'} value={cardPayment.secretKey} onChange={(event) => setCardPayment({ ...cardPayment, secretKey: event.target.value })} /></label>
+      </div>
+      <div className="form-actions">
+        <button className="primary-button" disabled={!cardPayment.secretKey && !workspace.landlord.cardPayments?.configured && cardPayment.enabled} onClick={() => void onAction('/card-config', cardPayment, 'PUT')}>{workspace.landlord.cardPayments?.configured ? 'Save card-payment settings' : 'Connect card payments'}</button>
+        {workspace.landlord.cardPayments?.configured && <button className="secondary-button" onClick={() => {
+          const next = { ...cardPayment, enabled: !cardPayment.enabled }
+          setCardPayment(next)
+          void onAction('/card-config', next, 'PUT')
+        }}>{cardPayment.enabled ? 'Disable card payments' : 'Enable card payments'}</button>}
+        <span className="muted">{workspace.landlord.cardPayments?.enabled ? `${workspace.landlord.cardPayments.environment} account enabled` : 'Card payments are not enabled.'}</span>
+      </div>
     </section>}
 
     <section className="panel"><SectionHeading title="Recent activity" description="Security and operational changes are recorded automatically." />

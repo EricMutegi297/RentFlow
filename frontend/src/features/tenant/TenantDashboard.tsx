@@ -17,7 +17,7 @@ const nav = [
 ]
 
 export function TenantDashboard({ workspace, loading, onAction, onDownload, onRefresh, onLogout }: { workspace: Workspace; loading: boolean; onAction: WorkspaceAction; onDownload: DownloadAction; onRefresh: () => void; onLogout: () => void }) {
-  const [view, setView] = useState<View>('home')
+  const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).has('cardPayment') ? 'payments' : 'home')
   const tenant = workspace.tenants[0]
   const tenantAmountDue = Math.max(0,
     Number(tenant?.balance || 0) +

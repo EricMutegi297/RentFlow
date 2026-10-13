@@ -55,6 +55,12 @@ export interface Landlord extends LoginOtpFields {
     enabled: boolean;
     updatedAt: string;
   };
+  cardPaymentConfig?: {
+    secretKeyEncrypted: string;
+    environment: 'sandbox' | 'production';
+    enabled: boolean;
+    updatedAt: string;
+  };
 }
 
 export interface PropertyUnit {
@@ -203,7 +209,7 @@ export interface Payment {
   receiptNumber: string;
   category: 'rent' | 'water' | 'garbage' | 'deposit' | 'agreement';
   status?: 'pending' | 'completed' | 'failed';
-  provider?: 'manual' | 'mpesa';
+  provider?: 'manual' | 'mpesa' | 'card';
   phone?: string;
   checkoutRequestId?: string;
   paidByTenantId?: string;
@@ -395,6 +401,25 @@ export interface MpesaTransaction {
   completedAt?: string;
 }
 
+export interface CardPaymentTransaction {
+  id: string;
+  landlordId: string;
+  tenantId: string;
+  paidByTenantId?: string;
+  paidByTenantName?: string;
+  purpose: 'rent' | 'water' | 'garbage' | 'deposit' | 'agreement' | 'arrears';
+  amount: number;
+  txRef: string;
+  providerTransactionId?: string;
+  status: 'pending' | 'completed' | 'failed';
+  initiatedById: string;
+  initiatedByRole: Exclude<UserRole, 'super_admin'>;
+  initiatedByName: string;
+  resultDescription?: string;
+  createdAt: string;
+  completedAt?: string;
+}
+
 export interface SubscriptionPayment {
   id: string;
   landlordId: string;
@@ -438,6 +463,7 @@ export interface DatabaseShape {
   waterMeterReadings: WaterMeterReading[];
   auditLogs: AuditLog[];
   mpesaTransactions: MpesaTransaction[];
+  cardPaymentTransactions?: CardPaymentTransaction[];
   subscriptionPayments: SubscriptionPayment[];
   subscriptionInvoices: SubscriptionInvoice[];
 }
@@ -462,6 +488,7 @@ const defaultDb: DatabaseShape = {
   waterMeterReadings: [],
   auditLogs: [],
   mpesaTransactions: [],
+  cardPaymentTransactions: [],
   subscriptionPayments: [],
   subscriptionInvoices: []
 };
