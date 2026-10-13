@@ -1,4 +1,4 @@
-export type UserRole = 'super_admin' | 'landlord' | 'caretaker' | 'tenant'
+export type UserRole = 'super_admin' | 'landlord' | 'co_owner' | 'caretaker' | 'tenant'
 export type PaymentCategory = 'rent' | 'water' | 'garbage' | 'deposit'
 export type HttpMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -29,10 +29,19 @@ export type PropertyUnit = {
   garbageFee: number
 }
 
+export type CoOwner = {
+  id: string
+  name: string
+  email: string
+  phone: string
+  profileCompleted: boolean
+}
+
 export type Property = {
   id: string
   name: string
   location: string
+  coOwners?: CoOwner[]
   caretakerId?: string
   waterRate?: number
   garbageFee?: number

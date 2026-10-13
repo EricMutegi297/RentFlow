@@ -17,7 +17,7 @@ type BeforeInstallPromptEvent = Event & {
 }
 
 type AppWorkspace = Workspace | PlatformWorkspace
-type AuthResponse = { message: string; workspace: AppWorkspace }
+type AuthResponse = { message: string; workspace?: AppWorkspace; mfaRequired?: boolean; challengeId?: string; emailHint?: string }
 type ActionResponse = { message: string; workspace: AppWorkspace }
 
 export default function RoleDashboardsApp() {
@@ -29,6 +29,7 @@ export default function RoleDashboardsApp() {
   const [error, setError] = useState('')
   const [showPublicHome, setShowPublicHome] = useState(true)
   const [authMode, setAuthMode] = useState<'signup' | 'login'>('login')
+  const [mfaChallenge, setMfaChallenge] = useState<{ challengeId: string; emailHint: string } | null>(null)
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
 
   useEffect(() => {
@@ -127,9 +128,31 @@ export default function RoleDashboardsApp() {
     }
   }, [])
 
-  const submitAuth = async (mode: 'signup' | 'login' | 'forgot' | 'reset', values: AuthValues) => {
+  const submitAuth = async (mode: 'signup' | 'login' | 'forgot' | 'reset' | 'verify-otp' | 'resend-otp', values: AuthValues) => {
     setLoading(true); setError(''); setMessage('')
     try {
+      if (mode === 'verify-otp') {
+        const data = await apiRequest<AuthResponse>('/auth/verify-login-otp', {
+          method: 'POST',
+          body: JSON.stringify({ challengeId: values.challengeId, code: values.otp })
+        })
+        if (!data.workspace) throw new Error('Sign-in could not be completed. Please try again.')
+        markSessionPresent()
+        setMfaChallenge(null)
+        setWorkspace(data.workspace)
+        setMessage(data.message)
+        return
+      }
+      if (mode === 'resend-otp') {
+        const data = await apiRequest<AuthResponse>('/auth/resend-login-otp', {
+          method: 'POST',
+          body: JSON.stringify({ challengeId: mfaChallenge?.challengeId })
+        })
+        if (!data.challengeId) throw new Error('Could not send a new verification code.')
+        setMfaChallenge({ challengeId: data.challengeId, emailHint: data.emailHint || 'your registered email' })
+        setMessage(data.message)
+        return
+      }
       if (mode === 'forgot') {
         const data = await apiRequest<{ message: string }>('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ identifier: values.identifier }) })
         setMessage(data.message)
@@ -146,6 +169,12 @@ export default function RoleDashboardsApp() {
       }
       const body = mode === 'signup' ? values : { identifier: values.identifier, password: values.password }
       const data = await apiRequest<AuthResponse>(`/auth/${mode}`, { method: 'POST', body: JSON.stringify(body) })
+      if (data.mfaRequired && data.challengeId) {
+        setMfaChallenge({ challengeId: data.challengeId, emailHint: data.emailHint || 'your registered email' })
+        setMessage(data.message)
+        return
+      }
+      if (!data.workspace) throw new Error('Sign-in could not be completed. Please try again.')
       markSessionPresent()
       setWorkspace(data.workspace)
       setMessage(data.message)
@@ -237,8 +266,8 @@ export default function RoleDashboardsApp() {
     {error && <div className="toast error"><AlertCircle size={18} /><span>{error}</span><button title="Dismiss" onClick={() => setError('')}><X size={16} /></button></div>}
     {workspace && 'landlord' in workspace && workspace.currentUser.role === 'tenant' && workspace.currentUser.profileComplete === false && <TenantProfileSetup workspace={workspace} onComplete={(nextWorkspace) => { setWorkspace(nextWorkspace); setMessage('Profile completed successfully.') }} />}
     {!workspace && showPublicHome && <PublicHome onGetStarted={() => openAuth('signup')} onSignIn={() => openAuth('login')} onInstall={() => void installApp()} />}
-    {!workspace && !showPublicHome && <AuthScreen loading={loading} initialMode={authMode} onSubmit={submitAuth} />}
-    {workspace && 'landlord' in workspace && workspace.currentUser.role === 'landlord' && <LandlordDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
+    {!workspace && !showPublicHome && <AuthScreen loading={loading} initialMode={authMode} mfaChallenge={mfaChallenge} onCancelMfa={() => setMfaChallenge(null)} onResendMfa={() => submitAuth('resend-otp', { firstName: '', lastName: '', username: '', identifier: '', email: '', password: '' })} onSubmit={submitAuth} />}
+    {workspace && 'landlord' in workspace && (workspace.currentUser.role === 'landlord' || workspace.currentUser.role === 'co_owner') && <LandlordDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
     {workspace && 'landlord' in workspace && workspace.currentUser.role === 'caretaker' && <CaretakerDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
     {workspace && 'landlord' in workspace && workspace.currentUser.role === 'tenant' && workspace.currentUser.profileComplete !== false && <TenantDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
     {workspace && 'platform' in workspace && <SuperAdminDashboard workspace={workspace} loading={loading} onRefresh={() => void refresh()} onLogout={logout} />}

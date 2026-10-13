@@ -1,7 +1,10 @@
 import { Response, Router } from 'express';
 import { z } from 'zod';
+import crypto from 'crypto';
 import { AuthenticatedRequest } from '../middleware/security';
-import { createId } from '../models/store';
+import { CoOwner, createId } from '../models/store';
+import { hashInvitationToken } from '../middleware/security';
+import { sendCoOwnerInvitation } from '../services/integrations/email';
 import {
   ensureUnlocked,
   getCaretakerPropertyIds,
@@ -16,7 +19,7 @@ import {
 import { nonEmpty, optionalMoney, validationMessage } from '../services/domain/validation';
 
 const router = Router({ mergeParams: true });
-const propertySchema = z.object({
+export const propertySchema = z.object({
   name: nonEmpty,
   location: nonEmpty,
   units: z.union([z.string(), z.array(z.string())]).optional(),
@@ -60,6 +63,7 @@ router.post('/properties', (req: AuthenticatedRequest, res) => {
     landlordId: context.landlord.id,
     name: parsed.data.name,
     location: parsed.data.location,
+    coOwnerIds: [],
     waterRate: 500,
     garbageFee: 0,
     createdAt: new Date().toISOString(),
@@ -81,7 +85,8 @@ router.post('/properties', (req: AuthenticatedRequest, res) => {
 
 router.put('/properties/:propertyId', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
+  if (!requirePropertyAccess(context, res, String(req.params.propertyId))) return;
   const parsed = z.object({ name: nonEmpty, location: nonEmpty }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
@@ -96,6 +101,102 @@ router.put('/properties/:propertyId', (req: AuthenticatedRequest, res) => {
   property.location = parsed.data.location;
   recordAudit(context.db, context.actor, 'updated', 'property', property.id, property.name);
   sendWorkspace(res, context, 'Property updated successfully.');
+});
+
+router.post('/properties/:propertyId/co-owners', async (req: AuthenticatedRequest, res) => {
+  const context = getWorkspaceContext(req, res);
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
+  if (!requirePropertyAccess(context, res, String(req.params.propertyId))) return;
+  const parsed = z.object({
+    name: nonEmpty,
+    email: z.string().trim().email('Enter a valid email address.').transform((value) => value.toLowerCase()),
+    phone: nonEmpty
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: validationMessage(parsed.error) });
+    return;
+  }
+  const property = context.db.properties.find((item) => item.id === req.params.propertyId && item.landlordId === context.landlord.id);
+  if (!property) {
+    res.status(404).json({ message: 'Property not found.' });
+    return;
+  }
+  if ((property.coOwnerIds || []).length >= 20) {
+    res.status(400).json({ message: 'A property can have up to 20 co-owners.' });
+    return;
+  }
+
+  const existingCoOwner = context.db.coOwners.find((item) => item.email.toLowerCase() === parsed.data.email);
+  const otherAccountUsesEmail = [
+    ...context.db.superAdmins,
+    ...context.db.landlords,
+    ...context.db.caretakers,
+    ...context.db.tenants
+  ].some((item) => item.email.toLowerCase() === parsed.data.email);
+  if (otherAccountUsesEmail || (existingCoOwner && existingCoOwner.landlordId !== context.landlord.id)) {
+    res.status(409).json({ message: 'That email is already used by another account.' });
+    return;
+  }
+
+  if (existingCoOwner) {
+    if (existingCoOwner.propertyIds.includes(property.id)) {
+      res.status(409).json({ message: 'This co-owner already has access to this property.' });
+      return;
+    }
+    existingCoOwner.propertyIds.push(property.id);
+    property.coOwnerIds = [...new Set([...(property.coOwnerIds || []), existingCoOwner.id])];
+    recordAudit(context.db, context.actor, 'added-co-owner', 'property', property.id, existingCoOwner.name);
+    sendWorkspace(res, context, `${existingCoOwner.name} was added as a co-owner.`);
+    return;
+  }
+
+  const token = crypto.randomBytes(32).toString('hex');
+  const coOwner: CoOwner = {
+    id: createId('co-owner'),
+    landlordId: context.landlord.id,
+    name: parsed.data.name,
+    email: parsed.data.email,
+    phone: parsed.data.phone,
+    role: 'co_owner',
+    propertyIds: [property.id],
+    createdAt: new Date().toISOString(),
+    profileCompleted: false,
+    invitationTokenHash: hashInvitationToken(token),
+    invitationExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+  };
+  context.db.coOwners.push(coOwner);
+  property.coOwnerIds = [...new Set([...(property.coOwnerIds || []), coOwner.id])];
+  try {
+    const delivery = await sendCoOwnerInvitation({ email: coOwner.email, name: coOwner.name, token });
+    recordAudit(context.db, context.actor, 'invited-co-owner', 'property', property.id, coOwner.email);
+    const message = delivery.delivered
+      ? 'Co-owner added. An account setup link was sent by email.'
+      : `Co-owner added. SMTP is not configured. Use this local setup link: ${delivery.url}`;
+    sendWorkspace(res, context, message, 201);
+  } catch (error) {
+    context.db.coOwners = context.db.coOwners.filter((item) => item.id !== coOwner.id);
+    property.coOwnerIds = property.coOwnerIds.filter((id) => id !== coOwner.id);
+    throw error;
+  }
+});
+
+router.delete('/properties/:propertyId/co-owners/:coOwnerId', (req: AuthenticatedRequest, res) => {
+  const context = getWorkspaceContext(req, res);
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
+  if (!requirePropertyAccess(context, res, String(req.params.propertyId))) return;
+  const property = context.db.properties.find((item) => item.id === req.params.propertyId && item.landlordId === context.landlord.id);
+  const coOwner = context.db.coOwners.find((item) => item.id === req.params.coOwnerId && item.landlordId === context.landlord.id);
+  if (!property || !coOwner || !property.coOwnerIds?.includes(coOwner.id)) {
+    res.status(404).json({ message: 'Co-owner not found for this property.' });
+    return;
+  }
+  property.coOwnerIds = property.coOwnerIds.filter((id) => id !== coOwner.id);
+  coOwner.propertyIds = coOwner.propertyIds.filter((id) => id !== property.id);
+  if (coOwner.propertyIds.length === 0) {
+    context.db.coOwners = context.db.coOwners.filter((item) => item.id !== coOwner.id);
+  }
+  recordAudit(context.db, context.actor, 'removed-co-owner', 'property', property.id, coOwner.name);
+  sendWorkspace(res, context, `${coOwner.name} was removed from the property.`);
 });
 
 router.delete('/properties/:propertyId', (req: AuthenticatedRequest, res) => {
@@ -116,13 +217,18 @@ router.delete('/properties/:propertyId', (req: AuthenticatedRequest, res) => {
   context.db.caretakers.filter((caretaker) => caretaker.landlordId === context.landlord.id).forEach((caretaker) => {
     setCaretakerPropertyIds(caretaker, getCaretakerPropertyIds(caretaker).filter((id) => id !== property.id));
   });
+  const removedCoOwnerIds = new Set(property.coOwnerIds || []);
+  context.db.coOwners.forEach((coOwner) => {
+    if (removedCoOwnerIds.has(coOwner.id)) coOwner.propertyIds = coOwner.propertyIds.filter((id) => id !== property.id);
+  });
+  context.db.coOwners = context.db.coOwners.filter((coOwner) => coOwner.propertyIds.length > 0);
   recordAudit(context.db, context.actor, 'deleted', 'property', property.id, property.name);
   sendWorkspace(res, context, 'Property deleted.');
 });
 
 router.post('/properties/:propertyId/units', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   if (!requirePropertyAccess(context, res, String(req.params.propertyId))) return;
   const parsed = unitSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -146,7 +252,7 @@ router.post('/properties/:propertyId/units', (req: AuthenticatedRequest, res) =>
 
 router.patch('/properties/:propertyId/units/bulk-charges', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   if (!requirePropertyAccess(context, res, String(req.params.propertyId))) return;
   const parsed = bulkUnitChargeSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -182,7 +288,7 @@ router.patch('/properties/:propertyId/units/bulk-charges', (req: AuthenticatedRe
 
 router.put('/properties/:propertyId/units/:unitId', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   if (!requirePropertyAccess(context, res, String(req.params.propertyId))) return;
   const parsed = context.actor.role === 'caretaker'
     ? z.object({ name: nonEmpty }).safeParse(req.body)
@@ -198,7 +304,7 @@ router.put('/properties/:propertyId/units/:unitId', (req: AuthenticatedRequest, 
     return;
   }
   unit.name = parsed.data.name;
-  if (context.actor.role === 'landlord') {
+  if (context.actor.role === 'landlord' || context.actor.role === 'co_owner') {
     const landlordUnit = unitSchema.parse(req.body);
     unit.monthlyRent = landlordUnit.monthlyRent;
     const waterRate = landlordUnit.waterRate ?? 500;
@@ -218,7 +324,7 @@ router.put('/properties/:propertyId/units/:unitId', (req: AuthenticatedRequest, 
 
 router.delete('/properties/:propertyId/units/:unitId', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   if (!requirePropertyAccess(context, res, String(req.params.propertyId))) return;
   const property = context.db.properties.find((item) => item.id === req.params.propertyId && item.landlordId === context.landlord.id);
   const index = property?.units.findIndex((item) => item.id === req.params.unitId) ?? -1;
@@ -238,7 +344,8 @@ router.delete('/properties/:propertyId/units/:unitId', (req: AuthenticatedReques
 
 function assignCaretaker(req: AuthenticatedRequest, res: Response) {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
+  if (!requirePropertyAccess(context, res, String(req.params.propertyId))) return;
   const property = context.db.properties.find((item) => item.id === req.params.propertyId && item.landlordId === context.landlord.id);
   if (!property) {
     res.status(404).json({ message: 'Property not found.' });

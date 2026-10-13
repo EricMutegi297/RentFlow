@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAccessToken, decodeAccessToken, hashPassword, verifyPassword } from './security';
+import { createAccessToken, decodeAccessToken, hashLoginOtp, hashPassword, verifyPassword } from './security';
 
 test('passwords are hashed and verified without retaining plaintext', async () => {
   const hash = await hashPassword('professional-password');
@@ -29,4 +29,16 @@ test('tokens with unsupported roles are rejected', () => {
     role: 'admin'
   })).toString('base64url');
   assert.throws(() => decodeAccessToken(`${header}.${forgedPayload}.${signature}`));
+});
+
+test('co-owner sessions preserve their supported role claim', () => {
+  const token = createAccessToken({ sub: 'co-owner-1', role: 'co_owner', landlordId: 'landlord-1' });
+  assert.deepEqual(decodeAccessToken(token), { sub: 'co-owner-1', role: 'co_owner', landlordId: 'landlord-1' });
+});
+
+test('email OTP hashes are bound to both the challenge and code', () => {
+  const expected = hashLoginOtp('challenge-one', '123456');
+  assert.equal(hashLoginOtp('challenge-one', '123456'), expected);
+  assert.notEqual(hashLoginOtp('challenge-two', '123456'), expected);
+  assert.notEqual(hashLoginOtp('challenge-one', '654321'), expected);
 });

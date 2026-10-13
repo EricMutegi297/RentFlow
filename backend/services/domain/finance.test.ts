@@ -6,7 +6,7 @@ import { calculateWaterCharge, completeMpesaTransaction, createCompletedPayment,
 function database(): DatabaseShape {
   return {
     superAdmins: [],
-    landlords: [], properties: [], caretakers: [], payments: [], waterBills: [], garbageBills: [],
+    landlords: [], coOwners: [], properties: [], caretakers: [], payments: [], waterBills: [], garbageBills: [],
     waterMeterReadings: [], maintenanceIssues: [], notices: [], auditLogs: [], mpesaTransactions: [], subscriptionPayments: [], subscriptionInvoices: [],
     tenants: [{
       id: 'tenant_1', landlordId: 'landlord_1', propertyId: 'property_1', unitId: 'unit_1', fullName: 'Tenant',

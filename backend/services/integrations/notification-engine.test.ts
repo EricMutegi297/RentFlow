@@ -5,7 +5,7 @@ import { generateAutomatedNotifications } from './notification-engine';
 
 function database(): DatabaseShape {
   return {
-    superAdmins: [], landlords: [], properties: [], caretakers: [], payments: [], waterBills: [], garbageBills: [],
+    superAdmins: [], landlords: [], coOwners: [], properties: [], caretakers: [], payments: [], waterBills: [], garbageBills: [],
     waterMeterReadings: [], maintenanceIssues: [], notices: [], auditLogs: [], mpesaTransactions: [],
     subscriptionPayments: [], subscriptionInvoices: [], ledgerEntries: [], tenantInvoices: [],
     tenants: [{

@@ -7,9 +7,17 @@ import { MongoDatabaseRepository } from './mongo-database-repository';
 
 export type SubscriptionPlan = 'free-trial' | 'monthly' | 'quarterly' | 'yearly';
 export type AccessStatus = 'trial' | 'active' | 'expired';
-export type UserRole = 'super_admin' | 'landlord' | 'caretaker' | 'tenant';
+export type UserRole = 'super_admin' | 'landlord' | 'co_owner' | 'caretaker' | 'tenant';
 
-export interface SuperAdmin {
+export interface LoginOtpFields {
+  loginOtpChallengeHash?: string;
+  loginOtpHash?: string;
+  loginOtpExpiresAt?: string;
+  loginOtpAttempts?: number;
+  loginOtpSentAt?: string;
+}
+
+export interface SuperAdmin extends LoginOtpFields {
   id: string;
   name: string;
   username: string;
@@ -19,7 +27,7 @@ export interface SuperAdmin {
   createdAt: string;
 }
 
-export interface Landlord {
+export interface Landlord extends LoginOtpFields {
   id: string;
   name: string;
   firstName?: string;
@@ -80,11 +88,30 @@ export interface DocumentAsset {
   uploadedAt: string;
 }
 
+export interface CoOwner extends LoginOtpFields {
+  id: string;
+  landlordId: string;
+  name: string;
+  email: string;
+  phone: string;
+  username?: string;
+  password?: string;
+  role: 'co_owner';
+  propertyIds: string[];
+  createdAt: string;
+  profileCompleted: boolean;
+  invitationTokenHash?: string;
+  invitationExpiresAt?: string;
+  passwordResetTokenHash?: string;
+  passwordResetExpiresAt?: string;
+}
+
 export interface Property {
   id: string;
   landlordId: string;
   name: string;
   location: string;
+  coOwnerIds?: string[];
   caretakerId?: string;
   waterRate?: number;
   garbageFee?: number;
@@ -93,7 +120,7 @@ export interface Property {
   documents?: DocumentAsset[];
 }
 
-export interface Tenant {
+export interface Tenant extends LoginOtpFields {
   id: string;
   landlordId: string;
   propertyId: string;
@@ -137,7 +164,7 @@ export interface Tenant {
   createdAt: string;
 }
 
-export interface Caretaker {
+export interface Caretaker extends LoginOtpFields {
   id: string;
   landlordId: string;
   propertyId?: string;
@@ -390,6 +417,7 @@ export interface SubscriptionInvoice {
 export interface DatabaseShape {
   superAdmins: SuperAdmin[];
   landlords: Landlord[];
+  coOwners: CoOwner[];
   properties: Property[];
   tenants: Tenant[];
   caretakers: Caretaker[];
@@ -413,6 +441,7 @@ const dbFilePath = path.join(dataDirectory, 'db.json');
 const defaultDb: DatabaseShape = {
   superAdmins: [],
   landlords: [],
+  coOwners: [],
   properties: [],
   tenants: [],
   caretakers: [],
@@ -467,7 +496,7 @@ function migrateSensitiveData(data: DatabaseShape) {
     });
     changed = true;
   }
-  const users = [...data.superAdmins, ...data.landlords, ...data.caretakers, ...data.tenants];
+  const users = [...data.superAdmins, ...data.landlords, ...data.coOwners, ...data.caretakers, ...data.tenants];
 
   users.forEach((user) => {
     if (user.password && !isPasswordHash(user.password)) {

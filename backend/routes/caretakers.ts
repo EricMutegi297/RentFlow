@@ -1,6 +1,6 @@
-import { Router } from 'express';
+import { Response, Router } from 'express';
 import { z } from 'zod';
-import { AuthenticatedRequest, hashPassword } from '../middleware/security';
+import { AuthenticatedRequest, clearLoginOtpChallenge, hashPassword } from '../middleware/security';
 import crypto from 'crypto';
 import { hashInvitationToken } from '../middleware/security';
 import { sendCaretakerInvitation } from '../services/integrations/email';
@@ -10,6 +10,7 @@ import {
   getCaretakerPropertyIds,
   getWorkspaceContext,
   recordAudit,
+  requirePropertyAccess,
   requireRole,
   sendWorkspace,
   setCaretakerPropertyIds
@@ -55,6 +56,7 @@ function requestedProperties(body: z.infer<typeof caretakerSchema>) {
 function emailInUse(context: NonNullable<ReturnType<typeof getWorkspaceContext>>, value: string, exceptId?: string) {
   return [
     ...context.db.landlords.map((item) => ({ id: item.id, email: item.email })),
+    ...context.db.coOwners.map((item) => ({ id: item.id, email: item.email })),
     ...context.db.caretakers.map((item) => ({ id: item.id, email: item.email })),
     ...context.db.tenants.map((item) => ({ id: item.id, email: item.email }))
   ].some((item) => item.id !== exceptId && item.email && item.email.toLowerCase() === value.toLowerCase());
@@ -62,20 +64,43 @@ function emailInUse(context: NonNullable<ReturnType<typeof getWorkspaceContext>>
 
 function usernameInUse(context: NonNullable<ReturnType<typeof getWorkspaceContext>>, value: string, exceptId?: string) {
   const normalized = value.toLowerCase();
-  return [...context.db.landlords, ...context.db.caretakers, ...context.db.tenants]
+  return [...context.db.landlords, ...context.db.coOwners, ...context.db.caretakers, ...context.db.tenants]
     .some((item) => item.id !== exceptId && item.username?.toLowerCase() === normalized);
 }
 
 function applyAssignments(context: NonNullable<ReturnType<typeof getWorkspaceContext>>, caretaker: Caretaker, propertyIds: string[]) {
+  const manageablePropertyIds = context.actor.role === 'co_owner'
+    ? context.actor.propertyIds || []
+    : context.db.properties.filter((property) => property.landlordId === context.landlord.id).map((property) => property.id);
+  const targetIds = new Set(propertyIds);
   context.db.caretakers
     .filter((item) => item.landlordId === context.landlord.id && item.id !== caretaker.id)
-    .forEach((item) => setCaretakerPropertyIds(item, getCaretakerPropertyIds(item).filter((id) => !propertyIds.includes(id))));
+    .forEach((item) => setCaretakerPropertyIds(item, getCaretakerPropertyIds(item).filter((id) => !targetIds.has(id))));
 
-  context.db.properties.filter((property) => property.landlordId === context.landlord.id).forEach((property) => {
+  context.db.properties.filter((property) => property.landlordId === context.landlord.id && manageablePropertyIds.includes(property.id)).forEach((property) => {
     if (property.caretakerId === caretaker.id && !propertyIds.includes(property.id)) property.caretakerId = undefined;
     if (propertyIds.includes(property.id)) property.caretakerId = caretaker.id;
   });
-  setCaretakerPropertyIds(caretaker, propertyIds);
+  const externalAssignments = context.actor.role === 'co_owner'
+    ? getCaretakerPropertyIds(caretaker).filter((id) => !manageablePropertyIds.includes(id))
+    : [];
+  setCaretakerPropertyIds(caretaker, [...externalAssignments, ...propertyIds]);
+}
+
+function validatePropertyAssignments(
+  context: NonNullable<ReturnType<typeof getWorkspaceContext>>,
+  res: Response,
+  propertyIds: string[]
+) {
+  for (const id of propertyIds) {
+    const property = context.db.properties.find((item) => item.id === id && item.landlordId === context.landlord.id);
+    if (!property) {
+      res.status(400).json({ message: 'Select only properties from this workspace.' });
+      return false;
+    }
+    if (!requirePropertyAccess(context, res, id)) return false;
+  }
+  return true;
 }
 
 function replaceCaretakerProperty(caretaker: Caretaker, sourcePropertyId: string, targetPropertyId: string) {
@@ -104,7 +129,7 @@ export function transferPropertyAssignment(
 
 router.post('/caretakers', async (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   const parsed = createCaretakerSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
@@ -116,8 +141,9 @@ router.post('/caretakers', async (req: AuthenticatedRequest, res) => {
     return;
   }
   const propertyIds = requestedProperties(parsed.data);
-  if (propertyIds.some((id) => !context.db.properties.some((property) => property.id === id && property.landlordId === context.landlord.id))) {
-    res.status(400).json({ message: 'Select only properties from this workspace.' });
+  if (!validatePropertyAssignments(context, res, propertyIds)) return;
+  if (context.actor.role === 'co_owner' && propertyIds.length === 0) {
+    res.status(400).json({ message: 'Assign the caretaker to at least one property you co-own.' });
     return;
   }
   if (emailInUse(context, parsed.data.email)) {
@@ -164,7 +190,7 @@ router.post('/caretakers', async (req: AuthenticatedRequest, res) => {
 
 router.post('/caretakers/:caretakerId/transfer', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   const parsed = transferCaretakerSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
@@ -176,6 +202,7 @@ router.post('/caretakers/:caretakerId/transfer', (req: AuthenticatedRequest, res
     res.status(404).json({ message: 'Caretaker not found.' });
     return;
   }
+  if (!requirePropertyAccess(context, res, parsed.data.sourcePropertyId) || !requirePropertyAccess(context, res, parsed.data.targetPropertyId)) return;
 
   const sourceProperty = context.db.properties.find((property) => property.id === parsed.data.sourcePropertyId && property.landlordId === context.landlord.id);
   const targetProperty = context.db.properties.find((property) => property.id === parsed.data.targetPropertyId && property.landlordId === context.landlord.id);
@@ -216,7 +243,7 @@ router.post('/caretakers/:caretakerId/transfer', (req: AuthenticatedRequest, res
 
 router.put('/caretakers/:caretakerId', async (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   const parsed = caretakerSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
@@ -227,15 +254,40 @@ router.put('/caretakers/:caretakerId', async (req: AuthenticatedRequest, res) =>
     res.status(404).json({ message: 'Caretaker not found.' });
     return;
   }
-  const propertyIds = requestedProperties(parsed.data);
-  if (propertyIds.some((id) => !context.db.properties.some((property) => property.id === id && property.landlordId === context.landlord.id))) {
-    res.status(400).json({ message: 'Select only properties from this workspace.' });
+  if (context.actor.role === 'co_owner' && !getCaretakerPropertyIds(caretaker).some((id) => context.actor.propertyIds?.includes(id))) {
+    res.status(404).json({ message: 'Caretaker not found in your co-owned property.' });
     return;
+  }
+  const propertyIds = requestedProperties(parsed.data);
+  if (!validatePropertyAssignments(context, res, propertyIds)) return;
+  if (context.actor.role === 'co_owner') {
+    const hasExternalAssignments = getCaretakerPropertyIds(caretaker)
+      .some((id) => !context.actor.propertyIds?.includes(id));
+    const profileChanged = (parsed.data.firstName !== undefined && parsed.data.firstName !== caretaker.firstName)
+      || (parsed.data.lastName !== undefined && parsed.data.lastName !== caretaker.lastName)
+      || (parsed.data.fullName !== undefined && parsed.data.fullName !== caretaker.fullName)
+      || (parsed.data.username !== undefined && parsed.data.username !== caretaker.username)
+      || parsed.data.phone !== caretaker.phone
+      || parsed.data.email.toLowerCase() !== caretaker.email?.toLowerCase()
+      || Boolean(parsed.data.password);
+    if (hasExternalAssignments && profileChanged) {
+      res.status(403).json({ message: "You can change this caretaker's assignments in your properties, but only the landlord can change their account details." });
+      return;
+    }
   }
   if (emailInUse(context, parsed.data.email, caretaker.id)) {
     res.status(409).json({ message: 'That email is already used by another account.' });
     return;
   }
+  if (parsed.data.username && usernameInUse(context, parsed.data.username, caretaker.id)) {
+    res.status(409).json({ message: 'That username is already used by another account.' });
+    return;
+  }
+  if (parsed.data.password && parsed.data.password.length < 8) {
+    res.status(400).json({ message: 'New password must contain at least 8 characters.' });
+    return;
+  }
+  if (caretaker.email.toLowerCase() !== parsed.data.email.toLowerCase() || Boolean(parsed.data.password)) clearLoginOtpChallenge(caretaker);
   caretaker.firstName = parsed.data.firstName || caretaker.firstName;
   caretaker.lastName = parsed.data.lastName || caretaker.lastName;
   caretaker.username = parsed.data.username || caretaker.username;
@@ -244,17 +296,7 @@ router.put('/caretakers/:caretakerId', async (req: AuthenticatedRequest, res) =>
     : parsed.data.fullName || caretaker.fullName;
   caretaker.phone = parsed.data.phone;
   caretaker.email = parsed.data.email;
-  if (parsed.data.username && usernameInUse(context, parsed.data.username, caretaker.id)) {
-    res.status(409).json({ message: 'That username is already used by another account.' });
-    return;
-  }
-  if (parsed.data.password) {
-    if (parsed.data.password.length < 8) {
-      res.status(400).json({ message: 'New password must contain at least 8 characters.' });
-      return;
-    }
-    caretaker.password = await hashPassword(parsed.data.password);
-  }
+  if (parsed.data.password) caretaker.password = await hashPassword(parsed.data.password);
   applyAssignments(context, caretaker, propertyIds);
   recordAudit(context.db, context.actor, 'updated', 'caretaker', caretaker.id, caretaker.fullName);
   sendWorkspace(res, context, 'Caretaker updated successfully.');
@@ -262,21 +304,37 @@ router.put('/caretakers/:caretakerId', async (req: AuthenticatedRequest, res) =>
 
 router.delete('/caretakers/:caretakerId', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   const index = context.db.caretakers.findIndex((item) => item.id === req.params.caretakerId && item.landlordId === context.landlord.id);
   if (index < 0) {
     res.status(404).json({ message: 'Caretaker not found.' });
     return;
   }
-  const [caretaker] = context.db.caretakers.splice(index, 1);
+  const caretaker = context.db.caretakers[index];
+  clearLoginOtpChallenge(caretaker);
+  const assignedIds = getCaretakerPropertyIds(caretaker);
+  const manageableIds = context.actor.role === 'co_owner'
+    ? assignedIds.filter((id) => context.actor.propertyIds?.includes(id))
+    : assignedIds;
+  if (manageableIds.length === 0) {
+    res.status(404).json({ message: 'Caretaker not found in your co-owned property.' });
+    return;
+  }
   context.db.properties.forEach((property) => {
-    if (property.caretakerId === caretaker.id) property.caretakerId = undefined;
+    if (manageableIds.includes(property.id) && property.caretakerId === caretaker.id) property.caretakerId = undefined;
   });
   context.db.maintenanceIssues.forEach((issue) => {
-    if (issue.assignedCaretakerId === caretaker.id) issue.assignedCaretakerId = undefined;
+    if (manageableIds.includes(issue.propertyId) && issue.assignedCaretakerId === caretaker.id) issue.assignedCaretakerId = undefined;
   });
-  recordAudit(context.db, context.actor, 'deleted', 'caretaker', caretaker.id, caretaker.fullName);
-  sendWorkspace(res, context, 'Caretaker deleted.');
+  const remainingIds = assignedIds.filter((id) => !manageableIds.includes(id));
+  const accountRemoved = context.actor.role !== 'co_owner' || remainingIds.length === 0;
+  if (!accountRemoved) {
+    setCaretakerPropertyIds(caretaker, remainingIds);
+  } else {
+    context.db.caretakers.splice(index, 1);
+  }
+  recordAudit(context.db, context.actor, accountRemoved ? 'deleted' : 'unassigned', 'caretaker', caretaker.id, caretaker.fullName);
+  sendWorkspace(res, context, accountRemoved ? 'Caretaker deleted.' : 'Caretaker removed from your co-owned properties.');
 });
 
 export default router;

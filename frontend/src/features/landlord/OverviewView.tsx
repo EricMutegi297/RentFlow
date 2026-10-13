@@ -5,8 +5,9 @@ import { currency, propertyName, shortDate } from '../../services/format'
 import type { DownloadAction, Workspace, WorkspaceAction } from '../../types'
 
 const pageLoadedAt = Date.now()
+type OverviewDestination = 'finance' | 'properties' | 'leases' | 'operations'
 
-export function OverviewView({ workspace, onAction }: { workspace: Workspace; onAction: WorkspaceAction }) {
+export function OverviewView({ workspace, onAction, onNavigate }: { workspace: Workspace; onAction: WorkspaceAction; onNavigate: (view: OverviewDestination) => void }) {
   const [phone, setPhone] = useState('')
   const [mpesa, setMpesa] = useState({ shortcode: workspace.landlord.mpesa?.shortcode || '', consumerKey: '', consumerSecret: '', passkey: '', callbackUrl: '', environment: workspace.landlord.mpesa?.environment || 'sandbox', enabled: true })
   const operationalActivity = workspace.auditLogs.filter((event) => event.action !== 'signed-in')
@@ -63,24 +64,24 @@ export function OverviewView({ workspace, onAction }: { workspace: Workspace; on
     return vacantB - vacantA
   })[0]
   const financialKpis = [
-    { label: 'Expected rent', value: currency.format(expectedMonthlyRent), detail: 'Monthly rent forecast' },
-    { label: 'Collected', value: currency.format(currentCollection), detail: `${currency.format(previousCollection)} last month` },
-    { label: 'Outstanding', value: currency.format(outstanding), detail: `${pendingPayments} tenants pending` },
-    { label: 'Collection rate', value: `${collectionRate}%`, detail: `${collectionRate >= 90 ? 'Healthy' : 'Needs follow-up'}` },
-    { label: 'Expenses', value: currency.format(expenses), detail: 'Estimate includes utilities and maintenance' },
-    { label: 'Net income', value: currency.format(netIncome), detail: 'Current month after costs' }
+    { label: 'Expected rent', value: currency.format(expectedMonthlyRent), detail: 'Monthly rent forecast', destination: 'finance' as const },
+    { label: 'Collected', value: currency.format(currentCollection), detail: `${currency.format(previousCollection)} last month`, destination: 'finance' as const },
+    { label: 'Outstanding', value: currency.format(outstanding), detail: `${pendingPayments} tenants pending`, destination: 'finance' as const },
+    { label: 'Collection rate', value: `${collectionRate}%`, detail: `${collectionRate >= 90 ? 'Healthy' : 'Needs follow-up'}`, destination: 'finance' as const },
+    { label: 'Expenses', value: currency.format(expenses), detail: 'Estimate includes utilities and maintenance', destination: 'finance' as const },
+    { label: 'Net income', value: currency.format(netIncome), detail: 'Current month after costs', destination: 'finance' as const }
   ]
   const propertyKpis = [
-    { label: 'Occupancy', value: `${workspace.summary.occupancyRate}%`, detail: `${workspace.summary.occupiedUnits} of ${workspace.summary.units} units` },
-    { label: 'Vacancy', value: `${Math.max(0, 100 - workspace.summary.occupancyRate)}%`, detail: `${vacantUnits} vacant units` },
-    { label: 'Units', value: workspace.summary.units, detail: 'Across the portfolio' },
-    { label: 'Properties', value: workspace.summary.properties, detail: 'Managed properties' }
+    { label: 'Occupancy', value: `${workspace.summary.occupancyRate}%`, detail: `${workspace.summary.occupiedUnits} of ${workspace.summary.units} units`, destination: 'properties' as const },
+    { label: 'Vacancy', value: `${Math.max(0, 100 - workspace.summary.occupancyRate)}%`, detail: `${vacantUnits} vacant units`, destination: 'properties' as const },
+    { label: 'Units', value: workspace.summary.units, detail: 'Across the portfolio', destination: 'properties' as const },
+    { label: 'Properties', value: workspace.summary.properties, detail: 'Managed properties', destination: 'properties' as const }
   ]
   const operationalKpis = [
-    { label: 'Open maintenance', value: workspace.summary.openMaintenance, detail: 'Tickets requiring attention' },
-    { label: 'Urgent issues', value: urgentIssues, detail: 'Priority escalations' },
-    { label: 'Expiring leases', value: expiringLeases, detail: 'Next 30 days' },
-    { label: 'Pending payments', value: pendingPayments, detail: 'Accounts with balances' }
+    { label: 'Open maintenance', value: workspace.summary.openMaintenance, detail: 'Tickets requiring attention', destination: 'operations' as const },
+    { label: 'Urgent issues', value: urgentIssues, detail: 'Priority escalations', destination: 'operations' as const },
+    { label: 'Expiring leases', value: expiringLeases, detail: 'Next 30 days', destination: 'leases' as const },
+    { label: 'Pending payments', value: pendingPayments, detail: 'Accounts with balances', destination: 'finance' as const }
   ]
   const maxRevenue = Math.max(1, ...revenueTrend.map((item) => item.amount))
   const maxExpense = Math.max(1, ...expenseTrend.map((item) => item.amount))
@@ -88,38 +89,57 @@ export function OverviewView({ workspace, onAction }: { workspace: Workspace; on
   const maxOccupancy = Math.max(1, ...occupancyTrend.map((item) => item.value))
   return <div className="page-stack">
     <section className="metrics-grid landlord-overview-metrics">
-      {financialKpis.map((metric) => <Metric key={metric.label} label={metric.label} value={metric.value} detail={metric.detail} />)}
+      {financialKpis.map((metric) => <button className="metric metric-action" key={metric.label} onClick={() => onNavigate(metric.destination)} aria-label={`Open billing and payments: ${metric.label}`}>
+        <span>{metric.label}</span><strong>{metric.value}</strong><small>{metric.detail}</small>
+      </button>)}
     </section>
-    <section className="panel smart-insights"><SectionHeading title="Smart analytics" description="Automated signals from your current portfolio." action={<BarChart3 size={19} color="#ec4899" />} /><div className="insight-grid"><div><strong>{collectionChange >= 0 ? 'Collection improved' : 'Collection declined'}</strong><span>{previousCollection ? `${Math.abs(collectionChange).toFixed(1)}% ${collectionChange >= 0 ? 'higher' : 'lower'} than last month.` : 'More monthly payment data is needed for comparison.'}</span></div><div><strong>{highestVacancyProperty ? `${highestVacancyProperty.name} vacancy watch` : 'Vacancy watch'}</strong><span>{highestVacancyProperty ? `${highestVacancyProperty.units.length - highestVacancyProperty.units.filter((unit) => unit.occupied).length} vacant units in this property.` : `${vacantUnits} vacant of ${workspace.summary.units} total units.`}</span></div><div><strong>{expiringLeases} lease{expiringLeases === 1 ? '' : 's'} expiring soon</strong><span>Review leases ending within the next 30 days.</span></div><div><strong>{currency.format(expectedMonthlyRent)} expected rent</strong><span>Based on active tenant monthly rents.</span></div></div></section>
+    <section className="panel smart-insights"><SectionHeading title="Smart analytics" description="Automated signals from your current portfolio." action={<BarChart3 size={19} color="#ec4899" />} /><div className="insight-grid">
+      <button className="insight-card" onClick={() => onNavigate('finance')}><strong>{collectionChange >= 0 ? 'Collection improved' : 'Collection declined'}</strong><span>{previousCollection ? `${Math.abs(collectionChange).toFixed(1)}% ${collectionChange >= 0 ? 'higher' : 'lower'} than last month.` : 'More monthly payment data is needed for comparison.'}</span></button>
+      <button className="insight-card" onClick={() => onNavigate('properties')}><strong>{highestVacancyProperty ? `${highestVacancyProperty.name} vacancy watch` : 'Vacancy watch'}</strong><span>{highestVacancyProperty ? `${highestVacancyProperty.units.length - highestVacancyProperty.units.filter((unit) => unit.occupied).length} vacant units in this property.` : `${vacantUnits} vacant of ${workspace.summary.units} total units.`}</span></button>
+      <button className="insight-card" onClick={() => onNavigate('leases')}><strong>{expiringLeases} lease{expiringLeases === 1 ? '' : 's'} expiring soon</strong><span>Review leases ending within the next 30 days.</span></button>
+      <button className="insight-card" onClick={() => onNavigate('finance')}><strong>{currency.format(expectedMonthlyRent)} expected rent</strong><span>Based on active tenant monthly rents.</span></button>
+    </div></section>
     <section className="metrics-grid landlord-overview-metrics">
-      {propertyKpis.map((metric) => <Metric key={metric.label} label={metric.label} value={metric.value} detail={metric.detail} />)}
+      {propertyKpis.map((metric) => <button className="metric metric-action" key={metric.label} onClick={() => onNavigate(metric.destination)} aria-label={`Open properties: ${metric.label}`}>
+        <span>{metric.label}</span><strong>{metric.value}</strong><small>{metric.detail}</small>
+      </button>)}
     </section>
     <section className="metrics-grid landlord-overview-metrics">
-      {operationalKpis.map((metric) => <Metric key={metric.label} label={metric.label} value={metric.value} detail={metric.detail} />)}
+      {operationalKpis.map((metric) => <button className="metric metric-action" key={metric.label} onClick={() => onNavigate(metric.destination)} aria-label={`Open ${metric.destination}: ${metric.label}`}>
+        <span>{metric.label}</span><strong>{metric.value}</strong><small>{metric.detail}</small>
+      </button>)}
     </section>
     <section className="split-grid">
-      <div className="panel"><SectionHeading title="Monthly revenue" description="Completed collections over the last 6 months." action={<TrendingUp size={19} color="#1570ef" />} /><div className="trend-chart compact-trend">{revenueTrend.map((item) => <div className="trend-column" key={item.label}><strong>{item.amount ? currency.format(item.amount).replace('KES', 'Ksh') : '—'}</strong><div className="trend-bar-track"><i style={{ height: `${Math.max(item.amount ? 8 : 3, (item.amount / maxRevenue) * 100)}%` }} /></div><span>{item.label}</span></div>)}</div></div>
-      <div className="panel"><SectionHeading title="Collection rate" description="Collection efficiency compared to expected rent." action={<BarChart3 size={19} color="#12b76a" />} /><div className="trend-chart compact-trend">{collectionRateTrend.map((item) => <div className="trend-column" key={item.label}><strong>{item.value}%</strong><div className="trend-bar-track"><i className="report-bar-color-2" style={{ height: `${Math.max(item.value ? 8 : 3, (item.value / maxCollectionRate) * 100)}%` }} /></div><span>{item.label}</span></div>)}</div></div>
-      <div className="panel"><SectionHeading title="Occupancy" description="Portfolio occupancy trajectory." action={<PieChart size={19} color="#f79009" />} /><div className="trend-chart compact-trend">{occupancyTrend.map((item) => <div className="trend-column" key={item.label}><strong>{item.value}%</strong><div className="trend-bar-track"><i className="report-bar-color-1" style={{ height: `${Math.max(item.value ? 8 : 3, (item.value / maxOccupancy) * 100)}%` }} /></div><span>{item.label}</span></div>)}</div></div>
-      <div className="panel"><SectionHeading title="Expenses" description="Rolling estimate for utilities and maintenance." action={<Activity size={19} color="#f04438" />} /><div className="trend-chart compact-trend">{expenseTrend.map((item) => <div className="trend-column" key={item.label}><strong>{currency.format(item.amount).replace('KES', 'Ksh')}</strong><div className="trend-bar-track"><i className="report-bar-color-3" style={{ height: `${Math.max(item.amount ? 8 : 3, (item.amount / maxExpense) * 100)}%` }} /></div><span>{item.label}</span></div>)}</div></div>
+      <button className="panel overview-chart-card" onClick={() => onNavigate('finance')} aria-label="Open billing and payments: monthly revenue">
+        <SectionHeading title="Monthly revenue" description="Completed collections over the last 6 months." action={<TrendingUp size={19} color="#1570ef" />} /><div className="trend-chart compact-trend">{revenueTrend.map((item) => <div className="trend-column" key={item.label}><strong>{item.amount ? currency.format(item.amount).replace('KES', 'Ksh') : '—'}</strong><div className="trend-bar-track"><i style={{ height: `${Math.max(item.amount ? 8 : 3, (item.amount / maxRevenue) * 100)}%` }} /></div><span>{item.label}</span></div>)}</div>
+      </button>
+      <button className="panel overview-chart-card" onClick={() => onNavigate('finance')} aria-label="Open billing and payments: collection rate">
+        <SectionHeading title="Collection rate" description="Collection efficiency compared to expected rent." action={<BarChart3 size={19} color="#12b76a" />} /><div className="trend-chart compact-trend">{collectionRateTrend.map((item) => <div className="trend-column" key={item.label}><strong>{item.value}%</strong><div className="trend-bar-track"><i className="report-bar-color-2" style={{ height: `${Math.max(item.value ? 8 : 3, (item.value / maxCollectionRate) * 100)}%` }} /></div><span>{item.label}</span></div>)}</div>
+      </button>
+      <button className="panel overview-chart-card" onClick={() => onNavigate('properties')} aria-label="Open properties: occupancy">
+        <SectionHeading title="Occupancy" description="Portfolio occupancy trajectory." action={<PieChart size={19} color="#f79009" />} /><div className="trend-chart compact-trend">{occupancyTrend.map((item) => <div className="trend-column" key={item.label}><strong>{item.value}%</strong><div className="trend-bar-track"><i className="report-bar-color-1" style={{ height: `${Math.max(item.value ? 8 : 3, (item.value / maxOccupancy) * 100)}%` }} /></div><span>{item.label}</span></div>)}</div>
+      </button>
+      <button className="panel overview-chart-card" onClick={() => onNavigate('finance')} aria-label="Open billing and payments: expenses">
+        <SectionHeading title="Expenses" description="Rolling estimate for utilities and maintenance." action={<Activity size={19} color="#f04438" />} /><div className="trend-chart compact-trend">{expenseTrend.map((item) => <div className="trend-column" key={item.label}><strong>{currency.format(item.amount).replace('KES', 'Ksh')}</strong><div className="trend-bar-track"><i className="report-bar-color-3" style={{ height: `${Math.max(item.amount ? 8 : 3, (item.amount / maxExpense) * 100)}%` }} /></div><span>{item.label}</span></div>)}</div>
+      </button>
     </section>
 
     <section className="split-grid overview-grid">
-      <div className="panel"><SectionHeading title="Portfolio health" description="A quick view of occupancy and receivables." />
+      <button className="panel overview-chart-card" onClick={() => onNavigate('properties')} aria-label="Open properties: portfolio health"><SectionHeading title="Portfolio health" description="A quick view of occupancy and receivables." />
         <div className="health-list">
           <div><span>Occupied units</span><div className="progress-track"><i style={{ width: `${workspace.summary.occupancyRate}%` }} /></div><strong>{workspace.summary.occupancyRate}%</strong></div>
           <div><span>Rent collected</span><div className="progress-track amber"><i style={{ width: `${Math.min(100, workspace.summary.totalIncome ? (workspace.summary.monthlyCollection / workspace.summary.totalIncome) * 100 : 0)}%` }} /></div><strong>{currency.format(workspace.summary.monthlyCollection)}</strong></div>
           <div><span>Resolved maintenance</span><div className="progress-track green"><i style={{ width: `${workspace.maintenanceIssues.length ? (workspace.maintenanceIssues.filter((issue) => issue.status === 'resolved').length / workspace.maintenanceIssues.length) * 100 : 100}%` }} /></div><strong>{workspace.maintenanceIssues.filter((issue) => issue.status === 'resolved').length}/{workspace.maintenanceIssues.length}</strong></div>
         </div>
-      </div>
-      <div className="panel"><SectionHeading title="Subscription" description="Nyumbara platform M-Pesa subscription billing" />
+      </button>
+      {workspace.currentUser.role === 'landlord' && <div className="panel"><SectionHeading title="Subscription" description="Nyumbara platform M-Pesa subscription billing" />
         <div className="subscription-status"><ShieldCheck size={22} /><div><strong>{workspace.access.status === 'active' ? `${workspace.landlord.plan} plan active` : workspace.access.prompt}</strong><span>{workspace.landlord.subscriptionEndsAt ? `Renews ${shortDate(workspace.landlord.subscriptionEndsAt)}` : `${workspace.access.daysLeft} trial days remaining`}</span></div></div>
         <label><span>M-Pesa phone</span><input placeholder="0712 345 678" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
         <div className="plan-buttons">{workspace.plans.map((plan) => <button className="plan-button" key={plan.id} disabled={!phone} onClick={() => void onAction('/subscribe', { plan: plan.id, phone })}><span>{plan.label}</span><strong>{currency.format(plan.amount)}</strong><small>{plan.durationDays} days</small><Smartphone size={16} /></button>)}</div>
-      </div>
+      </div>}
     </section>
 
-    <section className="panel form-panel"><SectionHeading title="Landlord M-Pesa settlement" description="Connect this landlord's PayBill or Till so tenant payments settle into the correct account." />
+    {workspace.currentUser.role === 'landlord' && <section className="panel form-panel"><SectionHeading title="Landlord M-Pesa settlement" description="Connect this landlord's PayBill or Till so tenant payments settle into the correct account." />
       <div className="form-grid three-columns">
         <label><span>PayBill/Till shortcode</span><input value={mpesa.shortcode} onChange={(event) => setMpesa({ ...mpesa, shortcode: event.target.value })} /></label>
         <label><span>Environment</span><select value={mpesa.environment} onChange={(event) => setMpesa({ ...mpesa, environment: event.target.value })}><option value="sandbox">Sandbox</option><option value="production">Production</option></select></label>
@@ -129,7 +149,7 @@ export function OverviewView({ workspace, onAction }: { workspace: Workspace; on
         <label><span>Passkey</span><input type="password" value={mpesa.passkey} onChange={(event) => setMpesa({ ...mpesa, passkey: event.target.value })} /></label>
       </div>
       <div className="form-actions"><button className="primary-button" disabled={!mpesa.shortcode || !mpesa.consumerKey || !mpesa.consumerSecret || !mpesa.passkey || !mpesa.callbackUrl} onClick={() => void onAction('/mpesa-config', { ...mpesa, enabled: true })}>{workspace.landlord.mpesa?.configured ? 'Update M-Pesa account' : 'Connect M-Pesa account'}</button><span className="muted">{workspace.landlord.mpesa?.configured ? `${workspace.landlord.mpesa.environment} account configured` : 'No landlord account connected yet.'}</span></div>
-    </section>
+    </section>}
 
     <section className="panel"><SectionHeading title="Recent activity" description="Security and operational changes are recorded automatically." />
       <div className="activity-list">{operationalActivity.slice(0, 8).map((event) => <div key={event.id}><span className="activity-icon"><Activity size={15} /></span><div><strong>{event.actorName} {event.action} {event.entityType}</strong><span>{event.details || event.actorRole}</span></div><time>{shortDate(event.createdAt)}</time></div>)}{operationalActivity.length === 0 && <span className="muted">Activity will appear here as your team works.</span>}</div>
@@ -209,7 +229,7 @@ export function ReportsView({ workspace, onDownload }: { workspace: Workspace; o
     ? Math.round((workspace.summary.totalIncome / (workspace.summary.totalIncome + workspace.summary.arrears)) * 100)
     : 0
   return <div className="page-stack">
-    <section className="toolbar-band"><div><span className="eyebrow">Exports and statements</span><h2>Portfolio reporting</h2></div><div className="row-actions">{workspace.currentUser.role === 'landlord' && <button className="secondary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/summary.csv`, 'nyumbara-summary.csv')}><FileSpreadsheet size={17} /> Summary CSV</button>}<button className="secondary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/payments.csv`, 'nyumbara-payments.csv')}><FileSpreadsheet size={17} /> Payments CSV</button><button className="secondary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/water.csv`, 'nyumbara-water.csv')}><FileSpreadsheet size={17} /> Water CSV</button><button className="secondary-button" onClick={() => window.print()}><Printer size={17} /> Print</button><button className="primary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/statement.pdf`, 'nyumbara-statement.pdf')}><Download size={17} /> Download PDF</button></div></section>
+    <section className="toolbar-band"><div><span className="eyebrow">Exports and statements</span><h2>Portfolio reporting</h2></div><div className="row-actions">{(workspace.currentUser.role === 'landlord' || workspace.currentUser.role === 'co_owner') && <button className="secondary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/summary.csv`, 'nyumbara-summary.csv')}><FileSpreadsheet size={17} /> Summary CSV</button>}<button className="secondary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/payments.csv`, 'nyumbara-payments.csv')}><FileSpreadsheet size={17} /> Payments CSV</button><button className="secondary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/water.csv`, 'nyumbara-water.csv')}><FileSpreadsheet size={17} /> Water CSV</button><button className="secondary-button" onClick={() => window.print()}><Printer size={17} /> Print</button><button className="primary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/statement.pdf`, 'nyumbara-statement.pdf')}><Download size={17} /> Download PDF</button></div></section>
     <section className="metrics-grid compact">
       <Metric label="Lifetime collections" value={currency.format(workspace.summary.totalIncome)} detail={`${completedPayments.length} completed payments`} />
       <Metric label="Collection rate" value={`${paymentRate}%`} detail="Collected vs outstanding rent" />

@@ -2,6 +2,7 @@ import { Response } from 'express';
 import {
   AuditLog,
   Caretaker,
+  CoOwner,
   DatabaseShape,
   DocumentAsset,
   Landlord,
@@ -40,7 +41,18 @@ export const subscriptionPlans = [
 ] as const;
 
 export function sanitizeLandlord(landlord: Landlord) {
-  const { password: _password, mpesaConfig, ...safeLandlord } = landlord;
+  const {
+    password: _password,
+    passwordResetTokenHash: _passwordResetTokenHash,
+    passwordResetExpiresAt: _passwordResetExpiresAt,
+    loginOtpChallengeHash: _loginOtpChallengeHash,
+    loginOtpHash: _loginOtpHash,
+    loginOtpExpiresAt: _loginOtpExpiresAt,
+    loginOtpAttempts: _loginOtpAttempts,
+    loginOtpSentAt: _loginOtpSentAt,
+    mpesaConfig,
+    ...safeLandlord
+  } = landlord;
   return {
     ...safeLandlord,
     mpesa: mpesaConfig
@@ -51,12 +63,53 @@ export function sanitizeLandlord(landlord: Landlord) {
 }
 
 export function sanitizeCaretaker(caretaker: Caretaker) {
-  const { password: _password, ...safeCaretaker } = caretaker;
+  const {
+    password: _password,
+    invitationTokenHash: _invitationTokenHash,
+    invitationExpiresAt: _invitationExpiresAt,
+    passwordResetTokenHash: _passwordResetTokenHash,
+    passwordResetExpiresAt: _passwordResetExpiresAt,
+    loginOtpChallengeHash: _loginOtpChallengeHash,
+    loginOtpHash: _loginOtpHash,
+    loginOtpExpiresAt: _loginOtpExpiresAt,
+    loginOtpAttempts: _loginOtpAttempts,
+    loginOtpSentAt: _loginOtpSentAt,
+    ...safeCaretaker
+  } = caretaker;
   return safeCaretaker;
 }
 
+export function sanitizeCoOwner(coOwner: CoOwner) {
+  const {
+    password: _password,
+    invitationTokenHash: _invitationTokenHash,
+    invitationExpiresAt: _invitationExpiresAt,
+    passwordResetTokenHash: _passwordResetTokenHash,
+    passwordResetExpiresAt: _passwordResetExpiresAt,
+    loginOtpChallengeHash: _loginOtpChallengeHash,
+    loginOtpHash: _loginOtpHash,
+    loginOtpExpiresAt: _loginOtpExpiresAt,
+    loginOtpAttempts: _loginOtpAttempts,
+    loginOtpSentAt: _loginOtpSentAt,
+    ...safeCoOwner
+  } = coOwner;
+  return safeCoOwner;
+}
+
 export function sanitizeTenant(tenant: Tenant) {
-  const { password: _password, ...safeTenant } = tenant;
+  const {
+    password: _password,
+    invitationTokenHash: _invitationTokenHash,
+    invitationExpiresAt: _invitationExpiresAt,
+    passwordResetTokenHash: _passwordResetTokenHash,
+    passwordResetExpiresAt: _passwordResetExpiresAt,
+    loginOtpChallengeHash: _loginOtpChallengeHash,
+    loginOtpHash: _loginOtpHash,
+    loginOtpExpiresAt: _loginOtpExpiresAt,
+    loginOtpAttempts: _loginOtpAttempts,
+    loginOtpSentAt: _loginOtpSentAt,
+    ...safeTenant
+  } = tenant;
   return { ...safeTenant, documents: sanitizeDocuments(tenant.documents) };
 }
 
@@ -127,6 +180,14 @@ function resolveActor(db: DatabaseShape, claims: AuthClaims): Actor | null {
     };
   }
 
+  if (claims.role === 'co_owner') {
+    const coOwner = db.coOwners.find((item) => item.id === claims.sub && item.landlordId === claims.landlordId);
+    if (!coOwner) return null;
+    const propertyIds = coOwner.propertyIds.filter((id) => db.properties.some((property) => property.id === id && property.landlordId === coOwner.landlordId && property.coOwnerIds?.includes(coOwner.id)));
+    if (propertyIds.length === 0) return null;
+    return { id: coOwner.id, name: coOwner.name, role: 'co_owner', landlordId: coOwner.landlordId, propertyId: propertyIds[0], propertyIds };
+  }
+
   const tenant = db.tenants.find((item) => item.id === claims.sub && item.landlordId === claims.landlordId && item.status !== 'vacated');
   return tenant ? {
     id: tenant.id,
@@ -183,7 +244,8 @@ export function ensureUnlocked(context: WorkspaceContext, res: Response) {
 }
 
 export function canManageProperty(actor: Actor, propertyId: string) {
-  return actor.role === 'landlord' || (actor.role === 'caretaker' && actor.propertyIds?.includes(propertyId));
+  return actor.role === 'landlord'
+    || ((actor.role === 'caretaker' || actor.role === 'co_owner') && actor.propertyIds?.includes(propertyId));
 }
 
 export function requirePropertyAccess(context: WorkspaceContext, res: Response, propertyId: string, allowTenant = false) {
@@ -227,15 +289,22 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
     ? db.tenants.find((tenant) => tenant.id === actor.id && tenant.landlordId === landlord.id)
     : undefined;
   const caretakerPropertyIds = actor.role === 'caretaker' ? actor.propertyIds || [] : [];
+  const coOwnerPropertyIds = actor.role === 'co_owner' ? actor.propertyIds || [] : [];
   const landlordProperties = db.properties
     .filter((property) => property.landlordId === landlord.id)
     .map((property) => ({
       ...property,
+      coOwners: (property.coOwnerIds || [])
+        .map((id) => db.coOwners.find((coOwner) => coOwner.id === id && coOwner.landlordId === landlord.id))
+        .filter((coOwner): coOwner is CoOwner => Boolean(coOwner))
+        .map(sanitizeCoOwner),
       units: property.units.map((unit) => normalizeUnit(unit)),
       documents: sanitizeDocuments(property.documents)
     }));
   const properties = actor.role === 'caretaker'
     ? landlordProperties.filter((property) => caretakerPropertyIds.includes(property.id))
+    : actor.role === 'co_owner'
+      ? landlordProperties.filter((property) => coOwnerPropertyIds.includes(property.id))
     : actor.role === 'tenant' && tenantScope
       ? landlordProperties.filter((property) => property.id === tenantScope.propertyId).map((property) => ({
           ...property,
@@ -275,18 +344,25 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const notices = db.notices
     .filter((notice) => notice.landlordId === landlord.id
-      && (!notice.propertyId || propertyIds.includes(notice.propertyId))
+      && (actor.role === 'co_owner'
+        ? Boolean(notice.propertyId && propertyIds.includes(notice.propertyId))
+        : (!notice.propertyId || propertyIds.includes(notice.propertyId)))
       && (actor.role !== 'tenant' || !notice.targetTenantIds?.length || notice.targetTenantIds.includes(actor.id)))
     .map((notice) => ({
       ...notice,
       read: actor.role === 'tenant' ? Boolean(notice.readByTenantIds?.includes(actor.id)) : undefined
     }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const caretakers = db.caretakers.filter((caretaker) => {
+  const scopedCaretakers = db.caretakers.filter((caretaker) => {
     if (caretaker.landlordId !== landlord.id) return false;
     if (actor.role === 'landlord') return true;
     if (actor.role === 'caretaker') return caretaker.id === actor.id;
     return getCaretakerPropertyIds(caretaker).some((id) => propertyIds.includes(id));
+  });
+  const caretakers = scopedCaretakers.map((caretaker) => {
+    if (actor.role !== 'co_owner') return caretaker;
+    const scopedPropertyIds = getCaretakerPropertyIds(caretaker).filter((id) => propertyIds.includes(id));
+    return { ...caretaker, propertyId: scopedPropertyIds[0], propertyIds: scopedPropertyIds };
   });
   const completedPayments = payments.filter((payment) => (payment.status || 'completed') === 'completed');
   const totalUnits = properties.reduce((sum, property) => sum + property.units.length, 0);

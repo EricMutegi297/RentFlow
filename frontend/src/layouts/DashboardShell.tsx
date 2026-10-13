@@ -10,6 +10,7 @@ export type NavItem<T extends string> = {
 
 function roleLabel(role: Workspace['currentUser']['role'] | PlatformWorkspace['currentUser']['role']) {
   if (role === 'landlord') return 'Admin · Landlord'
+  if (role === 'co_owner') return 'Co-owner'
   if (role === 'super_admin') return 'Super admin'
   return role.charAt(0).toUpperCase() + role.slice(1)
 }
@@ -64,7 +65,7 @@ export function DashboardShell<T extends string>({
           </div>
           <div className="header-meta">
             <span className={`status-badge ${'landlord' in workspace ? workspace.access.status : workspace.platform.access.status}`}>{'landlord' in workspace ? workspace.access.status : workspace.platform.access.status}</span>
-            <span className="plan-label"><Building2 size={16} /> {'landlord' in workspace ? workspace.landlord.plan : 'Platform control'}</span>
+            <span className="plan-label"><Building2 size={16} /> {'landlord' in workspace ? workspace.currentUser.role === 'co_owner' ? 'Property access' : workspace.landlord.plan : 'Platform control'}</span>
           </div>
         </header>
         {('landlord' in workspace ? workspace.access : workspace.platform.access).locked && <div className="alert warning">{('landlord' in workspace ? workspace.access : workspace.platform.access).prompt}</div>}

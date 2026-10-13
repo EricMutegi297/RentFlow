@@ -63,7 +63,7 @@ export function createCompletedPayment(
     method: string;
     reference: string;
     provider: 'manual' | 'mpesa';
-    updatedByRole: 'landlord' | 'caretaker' | 'tenant';
+    updatedByRole: 'landlord' | 'co_owner' | 'caretaker' | 'tenant';
     updatedByName: string;
     phone?: string;
     checkoutRequestId?: string;
