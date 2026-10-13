@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../middleware/security';
-import { GarbageBill, MpesaTransaction, WaterBill, WaterMeterReading, createId, mergeDbPatch, writeDb } from '../models/store';
+import crypto from 'crypto';
+import { CardPaymentTransaction, GarbageBill, MpesaTransaction, WaterBill, WaterMeterReading, createId, mergeDbPatch, writeDb } from '../models/store';
 import { calculateWaterCharge, createTenantInvoice } from '../services/domain/finance';
 import { paymentService } from '../services/domain/payment-service';
 import {
@@ -14,6 +15,7 @@ import {
 } from '../services/domain/workspace';
 import { positiveMoney, validationMessage } from '../services/domain/validation';
 import { decryptMpesaSecret, encryptMpesaSecret, initiateStkPush, normalizeKenyanPhone } from '../services/integrations/mpesa';
+import { createFlutterwaveCheckout, verifyFlutterwaveTransaction } from '../services/integrations/flutterwave';
 import { sendReceiptPdf, sendStatementPdf, sendTenantInvoicePdf } from '../services/integrations/documents';
 
 const router = Router({ mergeParams: true });
@@ -135,6 +137,56 @@ router.put('/mpesa-config', (req: AuthenticatedRequest, res) => {
   sendWorkspace(res, context, 'Landlord M-Pesa account configured securely.');
 });
 
+router.get('/card-config', (req: AuthenticatedRequest, res) => {
+  const context = getWorkspaceContext(req, res);
+  if (!context || !requireRole(context, res, ['landlord'])) return;
+  const config = context.landlord.cardPaymentConfig;
+  res.json({
+    configured: Boolean(config),
+    enabled: config?.enabled || false,
+    environment: config?.environment || 'sandbox'
+  });
+});
+
+router.put('/card-config', (req: AuthenticatedRequest, res) => {
+  const context = getWorkspaceContext(req, res);
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  const parsed = z.object({
+    secretKey: z.string().trim().min(1).optional(),
+    environment: z.enum(['sandbox', 'production']).default('sandbox'),
+    enabled: z.boolean().default(true)
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: validationMessage(parsed.error) });
+    return;
+  }
+  const existing = context.landlord.cardPaymentConfig;
+  if (parsed.data.enabled && !parsed.data.secretKey && !existing?.secretKeyEncrypted) {
+    res.status(400).json({ message: 'Enter the Flutterwave secret key before enabling card payments.' });
+    return;
+  }
+  try {
+    const secretKeyEncrypted = parsed.data.secretKey
+      ? encryptMpesaSecret(parsed.data.secretKey)
+      : existing?.secretKeyEncrypted;
+    if (!secretKeyEncrypted) {
+      sendWorkspace(res, context, 'Card payments are already disabled.');
+      return;
+    }
+    context.landlord.cardPaymentConfig = {
+      secretKeyEncrypted,
+      environment: parsed.data.environment,
+      enabled: parsed.data.enabled,
+      updatedAt: new Date().toISOString()
+    };
+  } catch (error) {
+    res.status(500).json({ message: error instanceof Error ? error.message : 'Could not secure card-payment configuration.' });
+    return;
+  }
+  recordAudit(context.db, context.actor, 'updated', 'card-payment-config', context.landlord.id, `Flutterwave ${parsed.data.environment} account`);
+  sendWorkspace(res, context, 'Landlord card payments configured securely.');
+});
+
 router.post('/payments', async (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
   if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
@@ -244,6 +296,152 @@ router.post('/payments/mpesa', async (req: AuthenticatedRequest, res) => {
     sendWorkspace(res, context, provider.simulated ? 'Simulated M-Pesa payment completed.' : 'M-Pesa prompt sent to the customer phone.', 201, false);
   } catch (error) {
     res.status(502).json({ message: error instanceof Error ? error.message : 'M-Pesa payment failed.' });
+  }
+});
+
+router.post('/payments/card', async (req: AuthenticatedRequest, res) => {
+  const context = getWorkspaceContext(req, res);
+  if (!context || !ensureUnlocked(context, res)) return;
+  if (!requireRole(context, res, ['landlord', 'co_owner', 'caretaker', 'tenant'])) return;
+  const parsed = z.object({
+    tenantId: z.string().optional(),
+    amount: positiveMoney,
+    category: z.enum(['rent', 'water', 'garbage', 'deposit', 'agreement']).optional()
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: validationMessage(parsed.error) });
+    return;
+  }
+  const tenant = paymentTenant(context, parsed.data.tenantId);
+  if (!tenant) {
+    res.status(404).json({ message: 'Tenant not found in your assigned portfolio.' });
+    return;
+  }
+  const config = context.landlord.cardPaymentConfig;
+  if (!config?.enabled) {
+    res.status(409).json({ message: 'The landlord has not enabled card payments.' });
+    return;
+  }
+  if (!tenant.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tenant.email)) {
+    res.status(400).json({ message: 'Add a valid email address to the tenant profile before using card checkout.' });
+    return;
+  }
+
+  const purpose = context.actor.role === 'tenant' ? 'arrears' : parsed.data.category;
+  if (!purpose) {
+    res.status(400).json({ message: 'Choose a charge category for this payment.' });
+    return;
+  }
+  const transaction: CardPaymentTransaction = {
+    id: createId('card'),
+    landlordId: context.landlord.id,
+    tenantId: tenant.id,
+    paidByTenantId: context.actor.role === 'tenant' ? context.actor.id : undefined,
+    paidByTenantName: context.actor.role === 'tenant' ? context.actor.name : undefined,
+    purpose,
+    amount: parsed.data.amount,
+    txRef: `NYU-${crypto.randomUUID()}`,
+    status: 'pending',
+    initiatedById: context.actor.id,
+    initiatedByRole: context.actor.role,
+    initiatedByName: context.actor.name,
+    createdAt: new Date().toISOString()
+  };
+
+  try {
+    const saved = await paymentService.saveCardPaymentTransaction(transaction, context.actor);
+    mergeDbPatch(context.db, saved.patch);
+    const frontendOrigin = process.env.FRONTEND_URL?.split(',').map((origin) => origin.trim()).find(Boolean);
+    if (!frontendOrigin) throw new Error('FRONTEND_URL must be configured before card checkout can be started.');
+    const redirectUrl = new URL('/', frontendOrigin);
+    redirectUrl.searchParams.set('cardPayment', '1');
+    const checkoutUrl = await createFlutterwaveCheckout({
+      secretKey: decryptMpesaSecret(config.secretKeyEncrypted),
+      txRef: transaction.txRef,
+      amount: transaction.amount,
+      email: tenant.email,
+      name: tenant.fullName,
+      phone: tenant.phone,
+      redirectUrl: redirectUrl.toString(),
+      description: `${purpose} payment for ${tenant.fullName}`
+    });
+    res.status(201).json({ checkoutUrl, txRef: transaction.txRef });
+  } catch (error) {
+    await paymentService.completeCardPaymentTransaction(
+      transaction.txRef,
+      '',
+      false,
+      'Card checkout could not be started.'
+    );
+    res.status(502).json({ message: error instanceof Error ? error.message : 'Card checkout could not be started.' });
+  }
+});
+
+router.post('/payments/card/verify', async (req: AuthenticatedRequest, res) => {
+  const context = getWorkspaceContext(req, res);
+  if (!context || !ensureUnlocked(context, res)) return;
+  const parsed = z.object({
+    txRef: z.string().trim().min(1),
+    transactionId: z.string().trim().min(1)
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: validationMessage(parsed.error) });
+    return;
+  }
+  const transaction = (context.db.cardPaymentTransactions || []).find((item) =>
+    item.txRef === parsed.data.txRef && item.landlordId === context.landlord.id
+  );
+  if (!transaction) {
+    res.status(404).json({ message: 'Card payment transaction was not found.' });
+    return;
+  }
+  if (context.actor.role === 'tenant') {
+    if (transaction.paidByTenantId !== context.actor.id) {
+      res.status(403).json({ message: 'You cannot verify a payment started by another account.' });
+      return;
+    }
+  } else if (!scopedTenant(context, transaction.tenantId)) {
+    res.status(404).json({ message: 'Tenant not found in your assigned portfolio.' });
+    return;
+  }
+  const config = context.landlord.cardPaymentConfig;
+  if (!config?.enabled) {
+    res.status(409).json({ message: 'The landlord card-payment account is not enabled.' });
+    return;
+  }
+
+  try {
+    const verified = await verifyFlutterwaveTransaction(
+      decryptMpesaSecret(config.secretKeyEncrypted),
+      parsed.data.transactionId
+    );
+    const validTransaction = String(verified.id) === parsed.data.transactionId
+      && verified.tx_ref === transaction.txRef
+      && verified.currency === 'KES'
+      && Math.round(Number(verified.amount) * 100) === Math.round(transaction.amount * 100);
+    if (!validTransaction) {
+      res.status(409).json({ message: 'The card payment details could not be matched to this rent transaction.' });
+      return;
+    }
+    const succeeded = verified.status === 'successful';
+    if (!succeeded && !['failed', 'cancelled'].includes(verified.status || '')) {
+      sendWorkspace(res, context, 'The card payment is still processing. Check again shortly.', 202, false);
+      return;
+    }
+    const result = await paymentService.completeCardPaymentTransaction(
+      transaction.txRef,
+      String(verified.id),
+      succeeded,
+      succeeded ? 'Flutterwave card payment verified.' : 'Flutterwave reports that the payment was not successful.'
+    );
+    mergeDbPatch(context.db, result.patch);
+    if (!succeeded) {
+      sendWorkspace(res, context, 'The card payment was not completed. No payment was recorded.', 409, false);
+      return;
+    }
+    sendWorkspace(res, context, 'Card payment verified. Your receipt is ready.', 200, false);
+  } catch (error) {
+    res.status(502).json({ message: error instanceof Error ? error.message : 'Card payment verification failed.' });
   }
 });
 

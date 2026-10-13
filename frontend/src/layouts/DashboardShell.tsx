@@ -34,6 +34,16 @@ export function DashboardShell<T extends string>({
   onLogout: () => void
   children: ReactNode
 }) {
+  const workspaceLabel = 'landlord' in workspace
+    ? workspace.currentUser.role === 'landlord'
+      ? workspace.landlord.name
+      : workspace.properties.length === 1
+        ? workspace.properties[0].name
+        : workspace.currentUser.role === 'tenant'
+          ? 'Your property'
+          : 'Property portfolio'
+    : workspace.platform.name
+
   return (
     <div className="dashboard-shell">
       <aside className="sidebar">
@@ -60,7 +70,7 @@ export function DashboardShell<T extends string>({
       <main className="workspace-main">
         <header className="workspace-header">
           <div>
-            <span className="eyebrow">{'landlord' in workspace ? workspace.landlord.name : workspace.platform.name}</span>
+            <span className="eyebrow">{workspaceLabel}</span>
             <h1>{nav.find((item) => item.id === active)?.label}</h1>
           </div>
           <div className="header-meta">

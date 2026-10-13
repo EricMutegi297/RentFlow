@@ -1,6 +1,7 @@
 import mongoose, { ClientSession, Model } from 'mongoose';
 import {
   AuditLog,
+  CardPaymentTransaction,
   DatabaseShape,
   GarbageBill,
   Landlord,
@@ -17,6 +18,7 @@ import {
 } from '../../models/store';
 import {
   AuditLogModel,
+  CardPaymentTransactionModel,
   GarbageBillModel,
   LandlordModel,
   LedgerEntryModel,
@@ -28,7 +30,7 @@ import {
   TenantInvoiceModel,
   WaterBillModel
 } from '../../models/mongo-models';
-import { completeMpesaTransaction, createCompletedPayment } from './finance';
+import { completeCardPaymentTransaction, completeMpesaTransaction, createCompletedPayment } from './finance';
 
 type PaymentActor = {
   id: string;
@@ -268,6 +270,136 @@ async function mongoCompleteMpesa(
   }
 }
 
+async function mongoSaveCardPayment(
+  transaction: CardPaymentTransaction,
+  actor: PaymentActor
+): Promise<PaymentServiceResult<CardPaymentTransaction>> {
+  const audit = auditRecord(actor, 'initiated', 'card-payment', transaction.id, `${transaction.purpose} ${transaction.amount}`);
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await CardPaymentTransactionModel.create([transaction], { session });
+      await AuditLogModel.create([audit], { session });
+    });
+  } finally {
+    await session.endSession();
+  }
+  return {
+    value: transaction,
+    patch: { cardPaymentTransactions: [transaction], auditLogs: [audit] },
+    processed: true
+  };
+}
+
+type CardCompletionResult = {
+  transaction?: CardPaymentTransaction;
+  payments: Payment[];
+};
+
+async function mongoCompleteCardPayment(
+  txRef: string,
+  providerTransactionId: string,
+  succeeded: boolean,
+  resultDescription: string
+): Promise<PaymentServiceResult<CardCompletionResult>> {
+  const session = await mongoose.startSession();
+  let result: PaymentServiceResult<CardCompletionResult> | undefined;
+  try {
+    await session.withTransaction(async () => {
+      const transaction = await CardPaymentTransactionModel.findOne({ txRef }, { _id: 0 })
+        .session(session).lean<CardPaymentTransaction>().exec();
+      if (!transaction || transaction.status !== 'pending') {
+        result = { value: { transaction: transaction || undefined, payments: [] }, patch: {}, processed: false };
+        return;
+      }
+      const completedAt = new Date().toISOString();
+      const nextStatus = succeeded ? 'completed' : 'failed';
+      const claimed = await CardPaymentTransactionModel.updateOne(
+        { id: transaction.id, status: 'pending' },
+        { $set: {
+          status: nextStatus,
+          resultDescription,
+          providerTransactionId,
+          completedAt
+        } },
+        { session }
+      ).exec();
+      if (claimed.modifiedCount !== 1) {
+        result = { value: { transaction, payments: [] }, patch: {}, processed: false };
+        return;
+      }
+
+      transaction.providerTransactionId = providerTransactionId;
+      transaction.resultDescription = resultDescription;
+      const [tenant, waterBills, garbageBills, tenantInvoices] = await Promise.all([
+        TenantModel.findOne({ id: transaction.tenantId, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<Tenant>().exec(),
+        WaterBillModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean<WaterBill[]>().exec(),
+        GarbageBillModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean<GarbageBill[]>().exec(),
+        TenantInvoiceModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean().exec()
+      ]);
+      if (!tenant) throw new Error('Card payment transaction has no valid tenant.');
+
+      const db = {
+        tenants: [tenant],
+        waterBills,
+        garbageBills,
+        tenantInvoices,
+        payments: [],
+        ledgerEntries: []
+      } as unknown as DatabaseShape;
+      if (succeeded) {
+        completeCardPaymentTransaction(db, transaction, providerTransactionId);
+        transaction.completedAt = completedAt;
+      } else {
+        transaction.status = 'failed';
+        transaction.completedAt = completedAt;
+      }
+      const payments = db.payments;
+      const ledgerEntries = db.ledgerEntries || [];
+      const auditActor: PaymentActor = {
+        id: transaction.initiatedById,
+        name: transaction.initiatedByName,
+        role: transaction.initiatedByRole,
+        landlordId: transaction.landlordId
+      };
+      const audit = auditRecord(
+        auditActor,
+        succeeded ? 'completed' : 'failed',
+        'card-payment',
+        transaction.id,
+        `${transaction.purpose} ${transaction.amount}; ${resultDescription}`
+      );
+
+      await saveById(TenantModel, tenant, session);
+      await Promise.all(waterBills.map((bill) => saveById(WaterBillModel, bill, session)));
+      await Promise.all(garbageBills.map((bill) => saveById(GarbageBillModel, bill, session)));
+      await Promise.all(payments.map((payment) => PaymentModel.create([payment], { session })));
+      await Promise.all(ledgerEntries.map((entry) => saveById(LedgerEntryModel, entry, session)));
+      await Promise.all((db.tenantInvoices || []).map((invoice) => saveById(TenantInvoiceModel, invoice, session)));
+      await AuditLogModel.create([audit], { session });
+
+      result = {
+        value: { transaction, payments },
+        patch: {
+          cardPaymentTransactions: [transaction],
+          tenants: [tenant],
+          payments,
+          ledgerEntries,
+          waterBills,
+          garbageBills,
+          tenantInvoices: db.tenantInvoices || [],
+          auditLogs: [audit]
+        },
+        processed: true
+      };
+    });
+    if (!result) throw new Error('Card payment verification completed without a result.');
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
 export class PaymentService {
   private queue: Promise<void> = Promise.resolve();
 
@@ -322,6 +454,87 @@ export class PaymentService {
       const patch = { mpesaTransactions: [transaction], auditLogs: [audit] };
       this.localStore.write(db);
       return { value: transaction, patch, processed: true };
+    });
+  }
+
+  async saveCardPaymentTransaction(
+    transaction: CardPaymentTransaction,
+    actor: PaymentActor
+  ): Promise<PaymentServiceResult<CardPaymentTransaction>> {
+    if (this.mongoIsConnected()) {
+      const result = await mongoSaveCardPayment(transaction, actor);
+      mergeCachedDbPatch(result.patch);
+      return result;
+    }
+    return this.serializeLocal(() => {
+      const db = this.localStore.read();
+      db.cardPaymentTransactions ||= [];
+      if (db.cardPaymentTransactions.some((item) => item.txRef === transaction.txRef)) {
+        throw new Error('A card payment already exists for this transaction reference.');
+      }
+      const audit = auditRecord(actor, 'initiated', 'card-payment', transaction.id, `${transaction.purpose} ${transaction.amount}`);
+      db.cardPaymentTransactions.push(transaction);
+      db.auditLogs.push(audit);
+      const patch = { cardPaymentTransactions: [transaction], auditLogs: [audit] };
+      this.localStore.write(db);
+      return { value: transaction, patch, processed: true };
+    });
+  }
+
+  async completeCardPaymentTransaction(
+    txRef: string,
+    providerTransactionId: string,
+    succeeded: boolean,
+    resultDescription: string
+  ): Promise<PaymentServiceResult<CardCompletionResult>> {
+    if (this.mongoIsConnected()) {
+      const result = await mongoCompleteCardPayment(txRef, providerTransactionId, succeeded, resultDescription);
+      if (result.processed) mergeCachedDbPatch(result.patch);
+      return result;
+    }
+    return this.serializeLocal(() => {
+      const db = this.localStore.read();
+      db.cardPaymentTransactions ||= [];
+      const transaction = db.cardPaymentTransactions.find((item) => item.txRef === txRef);
+      if (!transaction || transaction.status !== 'pending') {
+        return { value: { transaction, payments: [] }, patch: {}, processed: false };
+      }
+      transaction.providerTransactionId = providerTransactionId;
+      transaction.resultDescription = resultDescription;
+      if (succeeded) {
+        completeCardPaymentTransaction(db, transaction, providerTransactionId);
+      } else {
+        transaction.status = 'failed';
+        transaction.completedAt = new Date().toISOString();
+      }
+      const audit = auditRecord(
+        {
+          id: transaction.initiatedById,
+          name: transaction.initiatedByName,
+          role: transaction.initiatedByRole,
+          landlordId: transaction.landlordId
+        },
+        succeeded ? 'completed' : 'failed',
+        'card-payment',
+        transaction.id,
+        `${transaction.purpose} ${transaction.amount}; ${resultDescription}`
+      );
+      db.auditLogs.push(audit);
+      this.localStore.write(db);
+      return {
+        value: { transaction, payments: db.payments.filter((item) => item.reference === providerTransactionId) },
+        patch: {
+          cardPaymentTransactions: [transaction],
+          tenants: db.tenants.filter((item) => item.id === transaction.tenantId),
+          payments: db.payments.filter((item) => item.reference === providerTransactionId),
+          ledgerEntries: (db.ledgerEntries || []).filter((item) => item.tenantId === transaction.tenantId),
+          waterBills: db.waterBills.filter((item) => item.tenantId === transaction.tenantId),
+          garbageBills: db.garbageBills.filter((item) => item.tenantId === transaction.tenantId),
+          tenantInvoices: (db.tenantInvoices || []).filter((item) => item.tenantId === transaction.tenantId),
+          auditLogs: [audit]
+        },
+        processed: true
+      };
     });
   }
 

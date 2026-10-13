@@ -2,6 +2,7 @@ import { Model, Types } from 'mongoose';
 import type { DatabaseShape } from './store';
 import {
   AuditLogModel,
+  CardPaymentTransactionModel,
   CaretakerModel,
   CoOwnerModel,
   GarbageBillModel,
@@ -161,6 +162,7 @@ export class MongoDatabaseRepository {
       backfillMissingIds(WaterMeterReadingModel),
       backfillMissingIds(AuditLogModel),
       backfillMissingIds(MpesaTransactionModel),
+      backfillMissingIds(CardPaymentTransactionModel),
       backfillMissingIds(SubscriptionPaymentModel),
       backfillMissingIds(SubscriptionInvoiceModel)
     ]);
@@ -188,6 +190,7 @@ export class MongoDatabaseRepository {
       waterMeterReadings,
       auditLogs,
       mpesaTransactions,
+      cardPaymentTransactions,
       subscriptionPayments,
       subscriptionInvoices
     ] = await Promise.all([
@@ -207,6 +210,7 @@ export class MongoDatabaseRepository {
       readCollection(WaterMeterReadingModel),
       readCollection(AuditLogModel),
       readCollection(MpesaTransactionModel),
+      readCollection(CardPaymentTransactionModel),
       readCollection(SubscriptionPaymentModel),
       readCollection(SubscriptionInvoiceModel)
     ]);
@@ -228,6 +232,7 @@ export class MongoDatabaseRepository {
       waterMeterReadings,
       auditLogs,
       mpesaTransactions,
+      cardPaymentTransactions,
       subscriptionPayments,
       subscriptionInvoices
     };
@@ -252,6 +257,7 @@ export class MongoDatabaseRepository {
       removeMissingDocuments(WaterMeterReadingModel, data.waterMeterReadings),
       removeMissingDocuments(AuditLogModel, data.auditLogs),
       removeMissingDocuments(MpesaTransactionModel, data.mpesaTransactions),
+      removeMissingDocuments(CardPaymentTransactionModel, data.cardPaymentTransactions || []),
       removeMissingDocuments(SubscriptionPaymentModel, data.subscriptionPayments),
       removeMissingDocuments(SubscriptionInvoiceModel, data.subscriptionInvoices)
     ]);
@@ -281,6 +287,7 @@ export class MongoDatabaseRepository {
       upsertCollection(WaterMeterReadingModel, data.waterMeterReadings),
       upsertCollection(AuditLogModel, data.auditLogs),
       upsertCollection(MpesaTransactionModel, data.mpesaTransactions),
+      upsertCollection(CardPaymentTransactionModel, data.cardPaymentTransactions || []),
       upsertCollection(SubscriptionPaymentModel, data.subscriptionPayments),
       upsertCollection(SubscriptionInvoiceModel, data.subscriptionInvoices)
     ]);

@@ -160,6 +160,12 @@ MPESA_PLATFORM_ENV=sandbox
 
 Subscription payments are blocked with a clear configuration message until all platform credentials are present; they never fall back to simulation.
 
+## Card payments
+
+Landlords can enable hosted Flutterwave card checkout from the landlord overview screen by entering their own Flutterwave secret key. The key is encrypted at rest with `MPESA_CONFIG_ENCRYPTION_KEY` (at least 32 characters) and is never returned to the browser. Tenants can choose an enabled M-Pesa or card option; a payment is credited only after the backend verifies the provider transaction, KES currency, exact amount, and transaction reference. The return page alone does not mark a payment as paid.
+
+Use a Flutterwave test secret key for testing and a live secret key only after the landlord's merchant account is approved for card acceptance and its settlement terms are confirmed. Provider fees, eligibility, and settlement timing are determined by Flutterwave and the merchant agreement; they are not guaranteed by Nyumbara. Configure `FRONTEND_URL` to the public frontend origin so checkout can return to the application. Card checkout requires a valid tenant email address. Keep all provider keys in Render secret environment variables or the landlord's secure in-app settings; never commit keys to source control or include them in logs.
+
 ## Quality checks
 
 ```powershell

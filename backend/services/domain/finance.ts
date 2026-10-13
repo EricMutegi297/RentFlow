@@ -1,6 +1,7 @@
 import {
   DatabaseShape,
   MpesaTransaction,
+  CardPaymentTransaction,
   Payment,
   LedgerEntry,
   SubscriptionPlan,
@@ -62,7 +63,7 @@ export function createCompletedPayment(
     category: 'rent' | 'water' | 'garbage' | 'deposit' | 'agreement';
     method: string;
     reference: string;
-    provider: 'manual' | 'mpesa';
+    provider: 'manual' | 'mpesa' | 'card';
     updatedByRole: 'landlord' | 'co_owner' | 'caretaker' | 'tenant';
     updatedByName: string;
     phone?: string;
@@ -265,6 +266,63 @@ export function completeMpesaTransaction(db: DatabaseShape, transaction: MpesaTr
       updatedByName: transaction.initiatedByName
     });
     remaining = Number((remaining - amount).toFixed(2));
+  });
+}
+
+export function completeCardPaymentTransaction(
+  db: DatabaseShape,
+  transaction: CardPaymentTransaction,
+  providerTransactionId: string
+) {
+  if (transaction.status !== 'pending') return;
+  transaction.status = 'completed';
+  transaction.providerTransactionId = providerTransactionId;
+  transaction.completedAt = new Date().toISOString();
+
+  if (transaction.purpose === 'arrears') {
+    const tenant = db.tenants.find((item) => item.id === transaction.tenantId && item.landlordId === transaction.landlordId);
+    if (!tenant) throw new Error('Payment transaction has no valid tenant.');
+    let remaining = transaction.amount;
+    const categories = ['rent', 'deposit', 'agreement', 'water', 'garbage'] as const;
+    for (const category of categories) {
+      if (remaining <= 0) break;
+      const balance = category === 'rent' ? tenant.balance
+        : category === 'deposit' ? Number(tenant.depositBalance || 0)
+          : category === 'agreement' ? Number(tenant.agreementFeeBalance || 0)
+            : category === 'water' ? Number(tenant.waterBalance || 0)
+              : Number(tenant.garbageBalance || 0);
+      const amount = Math.min(Math.max(0, balance), remaining);
+      if (amount <= 0) continue;
+      createCompletedPayment(db, {
+        landlordId: transaction.landlordId,
+        tenantId: tenant.id,
+        amount,
+        category,
+        method: 'Bank card',
+        reference: providerTransactionId,
+        provider: 'card',
+        paidByTenantId: transaction.paidByTenantId,
+        paidByTenantName: transaction.paidByTenantName,
+        updatedByRole: transaction.initiatedByRole,
+        updatedByName: transaction.initiatedByName
+      });
+      remaining = Number((remaining - amount).toFixed(2));
+    }
+    return;
+  }
+
+  createCompletedPayment(db, {
+    landlordId: transaction.landlordId,
+    tenantId: transaction.tenantId,
+    amount: transaction.amount,
+    category: transaction.purpose,
+    method: 'Bank card',
+    reference: providerTransactionId,
+    provider: 'card',
+    paidByTenantId: transaction.paidByTenantId,
+    paidByTenantName: transaction.paidByTenantName,
+    updatedByRole: transaction.initiatedByRole,
+    updatedByName: transaction.initiatedByName
   });
 }
 

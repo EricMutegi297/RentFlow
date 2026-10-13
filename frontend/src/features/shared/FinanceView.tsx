@@ -13,7 +13,11 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
   const defaultTenant = tenantUser ? workspace.currentUser.id : activeTenants[0]?.id || ''
   const [payForOtherTenant, setPayForOtherTenant] = useState(false)
   const [payees, setPayees] = useState<{ id: string; fullName: string; amountDue: number }[]>([])
-  const [paymentMode, setPaymentMode] = useState<'manual' | 'mpesa'>(tenantUser ? 'mpesa' : 'manual')
+  const [paymentMode, setPaymentMode] = useState<'manual' | 'mpesa' | 'card'>(tenantUser
+    ? workspace.paymentMethods.mpesa ? 'mpesa' : 'card'
+    : 'manual')
+  const [cardCheckoutLoading, setCardCheckoutLoading] = useState(false)
+  const [cardCheckoutError, setCardCheckoutError] = useState('')
   const [payment, setPayment] = useState({ tenantId: defaultTenant, amount: '', category: 'rent' as PaymentCategory, method: 'Bank transfer', reference: '', phone: '' })
   const [water, setWater] = useState({ tenantId: defaultTenant, month, currentReading: '', previousReading: '' })
   const [garbage, setGarbage] = useState({ tenantId: defaultTenant, month })
@@ -30,6 +34,26 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
   const [preview, setPreview] = useState<{ tenantName: string; firstBilling: boolean; lines: { label: string; amount: number }[]; total: number } | null>(null)
 
   const submitPayment = async () => {
+    if (paymentMode === 'card') {
+      setCardCheckoutLoading(true)
+      setCardCheckoutError('')
+      try {
+        const result = await apiRequest<{ checkoutUrl: string }>(`/landlords/${workspace.landlord.id}/payments/card`, {
+          method: 'POST',
+          body: JSON.stringify({
+            tenantId: payment.tenantId,
+            amount: tenantUser ? totalArrears : payment.amount,
+            ...(tenantUser ? {} : { category: payment.category })
+          })
+        })
+        window.location.assign(result.checkoutUrl)
+      } catch (error) {
+        setCardCheckoutError(error instanceof Error ? error.message : 'Could not open secure card checkout.')
+      } finally {
+        setCardCheckoutLoading(false)
+      }
+      return
+    }
     const path = paymentMode === 'mpesa' ? '/payments/mpesa' : '/payments'
     const body = paymentMode === 'mpesa'
       ? { tenantId: payment.tenantId, amount: tenantUser ? String(totalArrears) : payment.amount, ...(tenantUser ? {} : { category: payment.category }), phone: payment.phone }
@@ -142,18 +166,31 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
     <section className="panel form-panel">
       <SectionHeading title={tenantUser ? 'Make a payment' : 'Record payment'} description={workspace.paymentProvider.mode === 'simulation' ? 'M-Pesa is currently running in simulation mode.' : 'Live payments are processed through Safaricom Daraja.'} />
       {awaitingMpesaConfirmation && <p className="agreement-reminder" role="status">M-Pesa request sent. Waiting for payment confirmation. You can download the receipt later from your payment history.{receiptCheckError && ` Payment status check: ${receiptCheckError}`}</p>}
+      {cardCheckoutError && <p className="form-error" role="alert">{cardCheckoutError}</p>}
       {tenantUser && <div className="form-actions"><button className="pay-for-button" onClick={() => void enablePayForOtherTenant()}>{payForOtherTenant ? 'Pay my own bill' : 'Pay for another tenant'}</button></div>}
-      {!tenantUser && <div className="segmented-control inline"><button className={paymentMode === 'manual' ? 'active' : ''} onClick={() => setPaymentMode('manual')}>Manual entry</button><button className={paymentMode === 'mpesa' ? 'active' : ''} onClick={() => setPaymentMode('mpesa')}>M-Pesa STK</button></div>}
+      {tenantUser
+        ? <div className="segmented-control inline" aria-label="Choose payment method">
+          {workspace.paymentMethods.mpesa && <button className={paymentMode === 'mpesa' ? 'active' : ''} onClick={() => setPaymentMode('mpesa')}>M-Pesa</button>}
+          {workspace.paymentMethods.card && <button className={paymentMode === 'card' ? 'active' : ''} onClick={() => setPaymentMode('card')}>Bank card</button>}
+        </div>
+        : <div className="segmented-control inline" aria-label="Choose payment method">
+          <button className={paymentMode === 'manual' ? 'active' : ''} onClick={() => setPaymentMode('manual')}>Manual entry</button>
+          {workspace.paymentMethods.mpesa && <button className={paymentMode === 'mpesa' ? 'active' : ''} onClick={() => setPaymentMode('mpesa')}>M-Pesa STK</button>}
+          {workspace.paymentMethods.card && <button className={paymentMode === 'card' ? 'active' : ''} onClick={() => setPaymentMode('card')}>Bank card</button>}
+        </div>}
+      {tenantUser && !workspace.paymentMethods.mpesa && !workspace.paymentMethods.card && <p className="form-context">Your landlord has not enabled an online payment method yet. Please contact them for payment instructions.</p>}
       <div className="form-grid four-columns">
         {tenantUser && payForOtherTenant && <label><span>Tenant to pay for</span><select value={payment.tenantId} onChange={(event) => { setPayment({ ...payment, tenantId: event.target.value }); setPreview(null) }}><option value="">Select tenant</option>{payees.filter((tenant) => tenant.id !== workspace.currentUser.id).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.fullName}</option>)}</select></label>}
         {!tenantUser && <label><span>Tenant</span><select value={payment.tenantId} onChange={(event) => setPayment({ ...payment, tenantId: event.target.value })}><option value="">Select tenant</option>{activeTenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.fullName}</option>)}</select></label>}
         {!tenantUser && <><label><span>Charge</span><select value={payment.category} onChange={(event) => setPayment({ ...payment, category: event.target.value as PaymentCategory })}><option value="rent">Rent</option><option value="deposit">Deposit</option><option value="agreement">Agreement fee</option><option value="water">Water</option><option value="garbage">Garbage collection</option></select></label><label><span>Amount</span><input type="number" min="1" value={payment.amount} onChange={(event) => setPayment({ ...payment, amount: event.target.value })} /></label></>}
-        {paymentMode === 'mpesa' ? <label><span>M-Pesa phone</span><input placeholder="0712 345 678" value={payment.phone} onChange={(event) => setPayment({ ...payment, phone: event.target.value })} /></label> : <><label><span>Method</span><select value={payment.method} onChange={(event) => setPayment({ ...payment, method: event.target.value })}><option>Bank transfer</option><option>Cash</option><option>M-Pesa manual</option><option>Cheque</option></select></label><label><span>Reference</span><input value={payment.reference} onChange={(event) => setPayment({ ...payment, reference: event.target.value })} /></label></>}
+        {paymentMode === 'mpesa'
+          ? <label><span>M-Pesa phone</span><input placeholder="0712 345 678" value={payment.phone} onChange={(event) => setPayment({ ...payment, phone: event.target.value })} /></label>
+          : paymentMode === 'manual' && <><label><span>Method</span><select value={payment.method} onChange={(event) => setPayment({ ...payment, method: event.target.value })}><option>Bank transfer</option><option>Cash</option><option>M-Pesa manual</option><option>Cheque</option></select></label><label><span>Reference</span><input value={payment.reference} onChange={(event) => setPayment({ ...payment, reference: event.target.value })} /></label></>}
       </div>
       {selectedTenant && <p className="form-context">Arrears: Rent {currency.format(selectedTenant.balance)} · Deposit {currency.format(selectedTenant.depositBalance)} · Agreement {currency.format(selectedTenant.agreementFeeBalance || 0)} · Water {currency.format(selectedTenant.waterBalance)} · Garbage {currency.format(selectedTenant.garbageBalance)} · <strong>Total due {currency.format(totalArrears)}</strong></p>}
       {tenantUser && <div className="form-actions"><button className="preview-invoice-button" disabled={!payment.tenantId} onClick={() => void loadPreview()}><FileText size={17} /> Preview invoice</button></div>}
       {preview && <div className="invoice-preview"><strong>Invoice preview for {preview.tenantName}</strong>{preview.firstBilling && <p className="form-context">First billing: water charge exempt.</p>} {preview.lines.map((line) => <div className="compact-row" key={line.label}><span>{line.label}</span><strong>{currency.format(line.amount)}</strong></div>)}<div className="compact-row"><strong>Total due</strong><strong>{currency.format(preview.total)}</strong></div></div>}
-      <div className="form-actions"><button className="primary-button" disabled={locked || !payment.tenantId || (tenantUser ? totalArrears <= 0 : !payment.amount)} onClick={() => void submitPayment()}>{paymentMode === 'mpesa' ? <Smartphone size={17} /> : <WalletCards size={17} />} {paymentMode === 'mpesa' ? `Pay total ${currency.format(tenantUser ? totalArrears : Number(payment.amount || 0))}` : 'Record and issue receipt'}</button></div>
+      <div className="form-actions"><button className="primary-button" disabled={locked || cardCheckoutLoading || !payment.tenantId || (tenantUser ? totalArrears <= 0 : !payment.amount) || (tenantUser && !workspace.paymentMethods.mpesa && !workspace.paymentMethods.card)} onClick={() => void submitPayment()}>{paymentMode === 'mpesa' ? <Smartphone size={17} /> : <WalletCards size={17} />} {paymentMode === 'manual' ? 'Record and issue receipt' : paymentMode === 'card' ? `Continue to card checkout · ${currency.format(tenantUser ? totalArrears : Number(payment.amount || 0))}` : `Pay total ${currency.format(tenantUser ? totalArrears : Number(payment.amount || 0))}`}</button></div>
     </section>
 
     {!tenantUser && <section className="split-grid">

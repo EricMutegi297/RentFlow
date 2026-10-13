@@ -51,12 +51,16 @@ export function sanitizeLandlord(landlord: Landlord) {
     loginOtpAttempts: _loginOtpAttempts,
     loginOtpSentAt: _loginOtpSentAt,
     mpesaConfig,
+    cardPaymentConfig,
     ...safeLandlord
   } = landlord;
   return {
     ...safeLandlord,
     mpesa: mpesaConfig
       ? { configured: true, enabled: mpesaConfig.enabled, shortcode: mpesaConfig.shortcode, environment: mpesaConfig.environment }
+      : { configured: false, enabled: false },
+    cardPayments: cardPaymentConfig
+      ? { configured: true, enabled: cardPaymentConfig.enabled, environment: cardPaymentConfig.environment }
       : { configured: false, enabled: false },
     access: getAccessMeta(landlord)
   };
@@ -427,6 +431,10 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
       ? db.subscriptionPayments.filter((payment) => payment.landlordId === landlord.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       : [],
     plans: subscriptionPlans,
+    paymentMethods: {
+      mpesa: Boolean(landlord.mpesaConfig?.enabled || process.env.MPESA_MODE === 'simulation'),
+      card: Boolean(landlord.cardPaymentConfig?.enabled)
+    },
     paymentProvider: {
       mode: process.env.MPESA_MODE || 'simulation',
       configured: Boolean(process.env.MPESA_CONSUMER_KEY && process.env.MPESA_CONSUMER_SECRET && process.env.MPESA_PASSKEY),

@@ -22,7 +22,7 @@ const nav = [
 ]
 
 export function LandlordDashboard({ workspace, loading, onAction, onDownload, onRefresh, onLogout }: { workspace: Workspace; loading: boolean; onAction: WorkspaceAction; onDownload: DownloadAction; onRefresh: () => void; onLogout: () => void }) {
-  const [view, setView] = useState<View>('overview')
+  const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).has('cardPayment') ? 'finance' : 'overview')
   return <DashboardShell workspace={workspace} active={view} nav={nav} loading={loading} onNavigate={setView} onRefresh={onRefresh} onLogout={onLogout}>
     {view === 'overview' && <OverviewView workspace={workspace} onAction={onAction} onNavigate={setView} />}
     {view === 'properties' && <PropertiesView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onOpenCaretakers={() => setView('caretakers')} />}
