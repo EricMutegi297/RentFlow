@@ -31,3 +31,5 @@ services:
         value: simulation
       - key: MPESA_ENV
         value: sandbox
+      - key: MPESA_CONFIG_ENCRYPTION_KEY
+        sync: false
