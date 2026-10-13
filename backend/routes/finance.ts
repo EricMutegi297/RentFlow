@@ -29,7 +29,7 @@ function scopedTenant(context: NonNullable<ReturnType<typeof getWorkspaceContext
   const tenantId = context.actor.role === 'tenant' ? context.actor.id : requestedId;
   const tenant = context.db.tenants.find((item) => item.id === tenantId && item.landlordId === context.landlord.id && item.status !== 'vacated');
   if (!tenant) return null;
-  if (context.actor.role === 'caretaker' && !context.actor.propertyIds?.includes(tenant.propertyId)) return null;
+  if ((context.actor.role === 'caretaker' || context.actor.role === 'co_owner') && !context.actor.propertyIds?.includes(tenant.propertyId)) return null;
   return tenant;
 }
 
@@ -137,7 +137,7 @@ router.put('/mpesa-config', (req: AuthenticatedRequest, res) => {
 
 router.post('/payments', async (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const parsed = paymentSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
@@ -249,7 +249,7 @@ router.post('/payments/mpesa', async (req: AuthenticatedRequest, res) => {
 
 router.post('/water-readings', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const parsed = z.object({
     tenantId: z.string().min(1),
     month: z.string().regex(/^\d{4}-\d{2}$/, 'Use a valid billing month.'),
@@ -350,7 +350,7 @@ router.post('/water-readings', (req: AuthenticatedRequest, res) => {
 
 router.post('/water-bills', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   res.status(400).json({ message: 'Water bills must be created from previous and current meter readings.' });
 });
 
@@ -382,7 +382,7 @@ router.get('/invoice-preview', (req: AuthenticatedRequest, res) => {
 
 router.post('/invoices', (req: AuthenticatedRequest, res) => {
     const context = getWorkspaceContext(req, res);
-    if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+    if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
     const parsed = z.object({
       tenantId: z.string().min(1),
       month: z.string().regex(/^\d{4}-\d{2}$/),
@@ -497,7 +497,7 @@ router.get('/water-readings', (req: AuthenticatedRequest, res) => {
 
 router.patch('/water-bills/:billId', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const bill = context.db.waterBills.find((item) => item.id === req.params.billId && item.landlordId === context.landlord.id);
   const tenant = bill ? scopedTenant(context, bill.tenantId) : null;
   if (!bill || !tenant) {
@@ -528,7 +528,7 @@ router.patch('/water-bills/:billId', (req: AuthenticatedRequest, res) => {
 
 router.post('/garbage-bills', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const parsed = z.object({ tenantId: z.string().min(1), amount: z.coerce.number().positive().optional(), month: z.string().regex(/^\d{4}-\d{2}$/) }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
@@ -592,7 +592,7 @@ router.get('/payments/:paymentId', (req: AuthenticatedRequest, res) => {
 
 router.get('/reports/statement.pdf', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !requireRole(context, res, ['landlord', 'caretaker', 'tenant'])) return;
+  if (!context || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker', 'tenant'])) return;
   const tenantIds = scopedFinanceTenantIds(context);
   sendStatementPdf(
     res,
@@ -605,9 +605,10 @@ router.get('/reports/statement.pdf', (req: AuthenticatedRequest, res) => {
 
 router.get('/reports/summary.csv', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   const rows = [['Tenant', 'Status', 'Monthly rent', 'Rent balance', 'Water balance', 'Garbage balance']];
-  context.db.tenants.filter((tenant) => tenant.landlordId === context.landlord.id).forEach((tenant) => {
+  const tenantIds = new Set(scopedFinanceTenantIds(context));
+  context.db.tenants.filter((tenant) => tenantIds.has(tenant.id)).forEach((tenant) => {
     rows.push([tenant.fullName, tenant.status || 'active', String(tenant.monthlyRent), String(tenant.balance), String(tenant.waterBalance || 0), String(tenant.garbageBalance || 0)]);
   });
   const csv = rows.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -618,7 +619,7 @@ router.get('/reports/summary.csv', (req: AuthenticatedRequest, res) => {
 
 router.get('/reports/payments.csv', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !requireRole(context, res, ['landlord', 'caretaker', 'tenant'])) return;
+  if (!context || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker', 'tenant'])) return;
   const tenantIds = scopedFinanceTenantIds(context);
   const tenants = new Map(context.db.tenants.filter((tenant) => tenantIds.includes(tenant.id)).map((tenant) => [tenant.id, tenant]));
   const rows = [['Payment ID', 'Receipt number', 'Date', 'Tenant', 'Category', 'Amount', 'Method', 'Reference', 'Status']];
@@ -636,7 +637,7 @@ router.get('/reports/payments.csv', (req: AuthenticatedRequest, res) => {
 
 router.get('/reports/water.csv', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !requireRole(context, res, ['landlord', 'caretaker', 'tenant'])) return;
+  if (!context || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker', 'tenant'])) return;
   const tenantIds = scopedFinanceTenantIds(context);
   const tenants = new Map(context.db.tenants.filter((tenant) => tenantIds.includes(tenant.id)).map((tenant) => [tenant.id, tenant]));
   const rows = [['Bill ID', 'Month', 'Tenant', 'Previous reading', 'Current reading', 'Consumption', 'Rate', 'Amount', 'Amount paid', 'Status']];

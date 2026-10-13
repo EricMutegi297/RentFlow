@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowLeft, Building2, Edit3, Home, Plus, Save, Trash2, UserRoundCheck, X } from 'lucide-react'
+import { ArrowLeft, Building2, Edit3, Home, Plus, Save, Trash2, UserRoundCheck, UsersRound, X } from 'lucide-react'
 import { EmptyState, SectionHeading } from '../../layouts/DashboardShell'
 import { currency } from '../../services/format'
 import type { Property, PropertyUnit, Workspace, WorkspaceAction } from '../../types'
@@ -16,6 +16,7 @@ export function PropertiesView({ workspace, locked, onAction, onOpenCaretakers, 
   const [unitForm, setUnitForm] = useState(emptyUnit)
   const [editingUnit, setEditingUnit] = useState<{ propertyId: string; unitId: string } | null>(null)
   const [showPropertyForm, setShowPropertyForm] = useState(false)
+  const [coOwnerForm, setCoOwnerForm] = useState({ name: '', email: '', phone: '' })
   const [selectedUnitIds, setSelectedUnitIds] = useState<string[]>([])
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null)
   const [detailPropertyId, setDetailPropertyId] = useState<string | null>(null)
@@ -33,6 +34,11 @@ export function PropertiesView({ workspace, locked, onAction, onOpenCaretakers, 
   const submitProperty = async () => {
     const ok = await onAction(editingProperty ? `/properties/${editingProperty}` : '/properties', propertyForm, editingProperty ? 'PUT' : 'POST')
     if (ok) { setShowPropertyForm(false); setEditingProperty(null); setPropertyForm(emptyProperty) }
+  }
+
+  const addCoOwner = async (propertyId: string) => {
+    const ok = await onAction(`/properties/${propertyId}/co-owners`, coOwnerForm)
+    if (ok) setCoOwnerForm({ name: '', email: '', phone: '' })
   }
 
   const startUnit = (property: Property, unit?: PropertyUnit) => {
@@ -65,7 +71,7 @@ export function PropertiesView({ workspace, locked, onAction, onOpenCaretakers, 
     <div className="page-stack">
       <section className="toolbar-band">
         <div><span className="eyebrow">Portfolio structure</span><h2>{workspace.properties.length} properties · {workspace.summary.units} units</h2></div>
-        {!caretakerMode && <button className="primary-button" onClick={() => startProperty()} disabled={locked}><Plus size={17} /> Add property</button>}
+        {!caretakerMode && workspace.currentUser.role === 'landlord' && <button className="primary-button" onClick={() => startProperty()} disabled={locked}><Plus size={17} /> Add property</button>}
       </section>
 
       {showPropertyForm && <section className="panel form-panel">
@@ -100,7 +106,20 @@ export function PropertiesView({ workspace, locked, onAction, onOpenCaretakers, 
           })}
         </tbody></table></div>
       </section> : <section className="panel">
-        <SectionHeading title={detailProperty.name} description={`${detailProperty.location} · ${detailProperty.units.filter((unit) => unit.occupied).length}/${detailProperty.units.length} leased`} action={<div className="row-actions"><button className="secondary-button" onClick={() => setDetailPropertyId(null)}><ArrowLeft size={16} /> Back to properties</button>{!caretakerMode && <button className="primary-button" onClick={() => startUnit(detailProperty)} disabled={locked}><Plus size={16} /> Add unit</button>}</div>} />
+        <SectionHeading title={detailProperty.name} description={`${detailProperty.location} · ${detailProperty.units.filter((unit) => unit.occupied).length}/${detailProperty.units.length} leased`} action={<div className="row-actions"><button className="secondary-button" onClick={() => setDetailPropertyId(null)}><ArrowLeft size={16} /> Back to properties</button>{!caretakerMode && <><button className="secondary-button" onClick={() => startProperty(detailProperty)} disabled={locked}><Edit3 size={16} /> Edit property</button><button className="primary-button" onClick={() => startUnit(detailProperty)} disabled={locked}><Plus size={16} /> Add unit</button></>}</div>} />
+        {!caretakerMode && <section className="co-owner-panel">
+          <div className="co-owner-heading"><UsersRound size={17} /><strong>Co-owners</strong></div>
+          {detailProperty.coOwners?.length ? <div className="co-owner-list">{detailProperty.coOwners.map((owner) => <div className="co-owner-item" key={owner.id}>
+            <div><strong>{owner.name}</strong><span>{owner.email} · {owner.phone}</span><small>{owner.profileCompleted ? 'Account active' : 'Invitation pending'}</small></div>
+            {!locked && <button className="icon-button danger" type="button" title={`Remove ${owner.name}`} aria-label={`Remove ${owner.name}`} onClick={() => { if (window.confirm(`Remove ${owner.name} from ${detailProperty.name}?`)) void onAction(`/properties/${detailProperty.id}/co-owners/${owner.id}`, {}, 'DELETE') }}><Trash2 size={16} /></button>}
+          </div>)}</div> : <p className="muted">No co-owners have been invited yet.</p>}
+          {!locked && <div className="co-owner-invite-form">
+            <label><span>Full name</span><input value={coOwnerForm.name} onChange={(event) => setCoOwnerForm({ ...coOwnerForm, name: event.target.value })} placeholder="Full name" /></label>
+            <label><span>Email address</span><input type="email" value={coOwnerForm.email} onChange={(event) => setCoOwnerForm({ ...coOwnerForm, email: event.target.value })} placeholder="name@example.com" /></label>
+            <label><span>Phone number</span><input type="tel" value={coOwnerForm.phone} onChange={(event) => setCoOwnerForm({ ...coOwnerForm, phone: event.target.value })} placeholder="Phone number" /></label>
+            <button className="primary-button" type="button" disabled={!coOwnerForm.name.trim() || !coOwnerForm.email.trim() || !coOwnerForm.phone.trim()} onClick={() => void addCoOwner(detailProperty.id)}><Plus size={16} /> Invite co-owner</button>
+          </div>}
+        </section>}
         {!caretakerMode && <div className="assignment-row"><UserRoundCheck size={17} /><span>Caretaker</span>{workspace.caretakers.length > 0 ? <select aria-label={`Caretaker for ${detailProperty.name}`} value={detailProperty.caretakerId || ''} onChange={(event) => void onAction(`/properties/${detailProperty.id}/assign-caretaker`, { caretakerId: event.target.value })} disabled={locked}><option value="">Unassigned</option>{workspace.caretakers.map((caretaker) => <option key={caretaker.id} value={caretaker.id}>{caretaker.fullName}</option>)}</select> : <span className="muted">No caretaker accounts yet.</span>}</div>}
         <div className="table-wrap"><table className="data-table"><thead><tr><th>Unit</th><th>Status</th><th>Tenant</th><th>Monthly rent</th><th>Water rate</th><th>Garbage</th><th>Actions</th></tr></thead><tbody>
           {detailProperty.units.map((unit) => <tr key={unit.id}><td><Home size={15} /> {unit.name}</td><td><span className={`status-badge ${unit.occupied ? 'occupied' : 'vacant'}`}>{unit.occupied ? 'Leased' : 'Vacant'}</span></td><td>{unit.tenantId ? workspace.tenants.find((tenant) => tenant.id === unit.tenantId)?.fullName || 'Tenant' : '—'}</td><td>{currency.format(unit.monthlyRent)}</td><td>{currency.format(unit.waterRate)}</td><td>{unit.garbageFee ? currency.format(unit.garbageFee) : 'Optional / off'}</td><td><div className="row-actions"><button className="icon-button" title={caretakerMode ? 'Rename unit' : 'Edit unit'} onClick={() => startUnit(detailProperty, unit)} disabled={locked}><Edit3 size={16} /></button>{!caretakerMode && <button className="icon-button danger" title="Delete unit" disabled={locked || unit.occupied} onClick={() => { if (window.confirm(`Delete unit ${unit.name}?`)) void onAction(`/properties/${detailProperty.id}/units/${unit.id}`, {}, 'DELETE') }}><Trash2 size={16} /></button>}</div></td></tr>)}

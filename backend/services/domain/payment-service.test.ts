@@ -7,6 +7,7 @@ function database(): DatabaseShape {
   return {
     superAdmins: [],
     landlords: [],
+    coOwners: [],
     properties: [],
     tenants: [{
       id: 'tenant_1',

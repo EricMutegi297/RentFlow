@@ -67,7 +67,7 @@ router.post('/maintenance', (req: AuthenticatedRequest, res) => {
 
 router.put('/maintenance/:issueId', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const issue = context.db.maintenanceIssues.find((item) => item.id === req.params.issueId && item.landlordId === context.landlord.id);
   if (!issue) {
     res.status(404).json({ message: 'Maintenance request not found.' });
@@ -124,12 +124,13 @@ router.post('/maintenance/:issueId/comments', (req: AuthenticatedRequest, res) =
 
 router.delete('/maintenance/:issueId', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   const index = context.db.maintenanceIssues.findIndex((item) => item.id === req.params.issueId && item.landlordId === context.landlord.id);
   if (index < 0) {
     res.status(404).json({ message: 'Maintenance request not found.' });
     return;
   }
+  if (!requirePropertyAccess(context, res, context.db.maintenanceIssues[index].propertyId)) return;
   const [issue] = context.db.maintenanceIssues.splice(index, 1);
   recordAudit(context.db, context.actor, 'deleted', 'maintenance', issue.id, issue.title);
   sendWorkspace(res, context, 'Maintenance request deleted.');
@@ -137,7 +138,7 @@ router.delete('/maintenance/:issueId', (req: AuthenticatedRequest, res) => {
 
 router.post('/notices', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const parsed = z.object({
     propertyId: z.string().optional(),
     targetTenantIds: z.array(z.string().min(1)).optional(),
@@ -148,7 +149,15 @@ router.post('/notices', (req: AuthenticatedRequest, res) => {
     res.status(400).json({ message: validationMessage(parsed.error) });
     return;
   }
-  const propertyId = context.actor.role === 'caretaker' ? (parsed.data.propertyId || context.actor.propertyId) : (parsed.data.propertyId || undefined);
+  const propertyId = context.actor.role === 'caretaker'
+    ? (parsed.data.propertyId || context.actor.propertyId)
+    : context.actor.role === 'co_owner'
+      ? (parsed.data.propertyId || (context.actor.propertyIds?.length === 1 ? context.actor.propertyId : undefined))
+      : (parsed.data.propertyId || undefined);
+  if (context.actor.role === 'co_owner' && !propertyId) {
+    res.status(400).json({ message: 'Select one of your co-owned properties for this notice.' });
+    return;
+  }
   if (propertyId && !requirePropertyAccess(context, res, propertyId)) return;
   const targetTenantIds = noticeTargets(context, propertyId, parsed.data.targetTenantIds);
   if (!targetTenantIds) {
@@ -177,10 +186,14 @@ router.post('/notices', (req: AuthenticatedRequest, res) => {
 
 router.put('/notices/:noticeId', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const notice = context.db.notices.find((item) => item.id === req.params.noticeId && item.landlordId === context.landlord.id);
   if (!notice) {
     res.status(404).json({ message: 'Notice not found.' });
+    return;
+  }
+  if (context.actor.role === 'co_owner' && !notice.propertyId) {
+    res.status(403).json({ message: 'You cannot manage notices for the entire landlord workspace.' });
     return;
   }
   if (notice.propertyId && !requirePropertyAccess(context, res, notice.propertyId)) return;
@@ -194,7 +207,9 @@ router.put('/notices/:noticeId', (req: AuthenticatedRequest, res) => {
     res.status(400).json({ message: validationMessage(parsed.error) });
     return;
   }
-  const propertyId = context.actor.role === 'caretaker' ? notice.propertyId || context.actor.propertyId : parsed.data.propertyId || undefined;
+  const propertyId = context.actor.role === 'caretaker' || context.actor.role === 'co_owner'
+    ? notice.propertyId || context.actor.propertyId
+    : parsed.data.propertyId || undefined;
   if (propertyId && !requirePropertyAccess(context, res, propertyId)) return;
   const targetTenantIds = noticeTargets(context, propertyId, parsed.data.targetTenantIds ?? notice.targetTenantIds);
   if (!targetTenantIds) {
@@ -213,11 +228,15 @@ router.put('/notices/:noticeId', (req: AuthenticatedRequest, res) => {
 
 router.delete('/notices/:noticeId', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const index = context.db.notices.findIndex((item) => item.id === req.params.noticeId && item.landlordId === context.landlord.id);
   const notice = context.db.notices[index];
   if (index < 0 || !notice) {
     res.status(404).json({ message: 'Notice not found.' });
+    return;
+  }
+  if (context.actor.role === 'co_owner' && !notice.propertyId) {
+    res.status(403).json({ message: 'You cannot manage notices for the entire landlord workspace.' });
     return;
   }
   if (notice.propertyId && !requirePropertyAccess(context, res, notice.propertyId)) return;

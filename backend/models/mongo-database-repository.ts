@@ -3,6 +3,7 @@ import type { DatabaseShape } from './store';
 import {
   AuditLogModel,
   CaretakerModel,
+  CoOwnerModel,
   GarbageBillModel,
   LandlordModel,
   LedgerEntryModel,
@@ -146,6 +147,7 @@ export class MongoDatabaseRepository {
     await Promise.all([
       backfillMissingIds(SuperAdminModel),
       backfillMissingIds(LandlordModel),
+      backfillMissingIds(CoOwnerModel),
       backfillMissingIds(PropertyModel),
       backfillMissingIds(TenantModel),
       backfillMissingIds(CaretakerModel),
@@ -164,6 +166,7 @@ export class MongoDatabaseRepository {
     ]);
 
     await repairDuplicateUsers(LandlordModel);
+    await repairDuplicateUsers(CoOwnerModel);
     await repairDuplicateUsers(CaretakerModel);
     await repairDuplicateUsers(TenantModel);
     await repairDuplicateUsers(SuperAdminModel);
@@ -171,6 +174,7 @@ export class MongoDatabaseRepository {
     const [
       superAdmins,
       landlords,
+      coOwners,
       properties,
       tenants,
       caretakers,
@@ -189,6 +193,7 @@ export class MongoDatabaseRepository {
     ] = await Promise.all([
       readCollection(SuperAdminModel),
       readCollection(LandlordModel),
+      readCollection(CoOwnerModel),
       readCollection(PropertyModel),
       readCollection(TenantModel),
       readCollection(CaretakerModel),
@@ -209,6 +214,7 @@ export class MongoDatabaseRepository {
     return {
       superAdmins,
       landlords,
+      coOwners,
       properties,
       tenants,
       caretakers,
@@ -232,6 +238,7 @@ export class MongoDatabaseRepository {
     await Promise.all([
       removeMissingDocuments(SuperAdminModel, data.superAdmins),
       removeMissingDocuments(LandlordModel, data.landlords),
+      removeMissingDocuments(CoOwnerModel, data.coOwners),
       removeMissingDocuments(PropertyModel, data.properties),
       removeMissingDocuments(TenantModel, data.tenants),
       removeMissingDocuments(CaretakerModel, data.caretakers),
@@ -253,12 +260,14 @@ export class MongoDatabaseRepository {
   async importDatabaseShape(data: DatabaseShape): Promise<void> {
     data.superAdmins = deduplicateUsers(data.superAdmins);
     data.landlords = deduplicateUsers(data.landlords);
+    data.coOwners = deduplicateUsers(data.coOwners);
     data.caretakers = deduplicateUsers(data.caretakers);
     data.tenants = deduplicateUsers(data.tenants);
 
     await Promise.all([
       upsertCollection(SuperAdminModel, data.superAdmins),
       upsertCollection(LandlordModel, data.landlords),
+      upsertCollection(CoOwnerModel, data.coOwners),
       upsertCollection(PropertyModel, data.properties),
       upsertCollection(TenantModel, data.tenants),
       upsertCollection(CaretakerModel, data.caretakers),

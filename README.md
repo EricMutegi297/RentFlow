@@ -111,7 +111,7 @@ The frontend and API deploy as separate services. The repository includes a Rend
 5. Set the API custom domain to `api.nyumbara.com`, add it to Render, and configure its DNS as Render instructs. Render supplies `PORT` to the service; the Blueprint’s health check is `/api/health`.
 6. Configure Vercel’s `NEXT_PUBLIC_API_URL` to `https://api.nyumbara.com/api` and redeploy the frontend.
 
-Keep the frontend and API under the same registrable domain (`nyumbara.com` and `api.nyumbara.com`) so the browser’s secure session cookie works with the existing `SameSite=Lax` policy. Do not set `MPESA_MODE=live` until the Daraja credentials, callback URL, and production approval are ready. Email settings (`GMAIL_*` or `SMTP_*`) are optional until password-reset email delivery is enabled.
+Keep the frontend and API under the same registrable domain (`nyumbara.com` and `api.nyumbara.com`) so the browser’s secure session cookie works with the existing `SameSite=Lax` policy. Do not set `MPESA_MODE=live` until the Daraja credentials, callback URL, and production approval are ready. Email delivery is required for sign-in OTP verification and account invitations: configure `GMAIL_USER` with `GMAIL_APP_PASSWORD`, or configure `SMTP_HOST`, `SMTP_USER`, and `SMTP_PASSWORD` (optionally `SMTP_PORT`, `SMTP_SECURE`, and `EMAIL_FROM`). Password-reset email uses the same settings.
 
 The Render Blueprint does not contain credentials. Vercel/Render GitHub linking, DNS, production database creation, and secret entry must be completed in the respective provider dashboards; these require account access and values that should not be committed to the repository.
 

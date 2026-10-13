@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import {
   AuditLogModel,
   CaretakerModel,
+  CoOwnerModel,
   GarbageBillModel,
   LandlordModel,
   LedgerEntryModel,
@@ -30,6 +31,7 @@ async function ensureIndexes() {
   const models = [
     SuperAdminModel,
     LandlordModel,
+    CoOwnerModel,
     PropertyModel,
     TenantModel,
     CaretakerModel,

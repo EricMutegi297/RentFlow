@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt, { JwtPayload, SignOptions } from 'jsonwebtoken';
-import { UserRole } from '../models/store';
+import { LoginOtpFields, UserRole } from '../models/store';
 
 export type AuthClaims = {
   sub: string;
@@ -15,7 +15,7 @@ export interface AuthenticatedRequest extends Request {
 }
 
 const developmentSecret = 'rentflow-local-development-secret-change-before-production';
-const userRoles: readonly UserRole[] = ['super_admin', 'landlord', 'caretaker', 'tenant'];
+const userRoles: readonly UserRole[] = ['super_admin', 'landlord', 'co_owner', 'caretaker', 'tenant'];
 export const accessCookieName = 'rentflow-access';
 
 function readCookie(header: string | undefined, name: string) {
@@ -61,6 +61,18 @@ export async function hashPassword(password: string) {
 
 export function hashInvitationToken(token: string) {
   return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function hashLoginOtp(challengeId: string, code: string) {
+  return crypto.createHmac('sha256', jwtSecret()).update(`${challengeId}:${code}`).digest('hex');
+}
+
+export function clearLoginOtpChallenge(user: LoginOtpFields, clearSentAt = true) {
+  delete user.loginOtpChallengeHash;
+  delete user.loginOtpHash;
+  delete user.loginOtpExpiresAt;
+  delete user.loginOtpAttempts;
+  if (clearSentAt) delete user.loginOtpSentAt;
 }
 
 export async function verifyPassword(password: string, storedPassword: string) {

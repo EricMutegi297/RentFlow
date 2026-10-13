@@ -3,6 +3,7 @@ import type {
   AuditLog,
   LedgerEntry,
   Caretaker,
+  CoOwner,
   DocumentAsset,
   GarbageBill,
   Landlord,
@@ -25,7 +26,14 @@ import type {
 
 const schemaOptions = { strict: true, versionKey: false, timestamps: false } as const;
 const identity = { id: { type: String, required: true, trim: true, unique: true, index: true } };
-const userRoles = ['super_admin', 'landlord', 'caretaker', 'tenant'] as const;
+const loginOtpFields = {
+  loginOtpChallengeHash: { type: String },
+  loginOtpHash: { type: String },
+  loginOtpExpiresAt: { type: String },
+  loginOtpAttempts: { type: Number },
+  loginOtpSentAt: { type: String }
+};
+const userRoles = ['super_admin', 'landlord', 'co_owner', 'caretaker', 'tenant'] as const;
 const subscriptionPlans = ['free-trial', 'monthly', 'quarterly', 'yearly'] as const;
 const transactionStatuses = ['pending', 'completed', 'failed', 'simulated'] as const;
 const documentCategories = ['tenant-id', 'tenant-lease', 'property-photo', 'property-document', 'maintenance-photo'] as const;
@@ -48,6 +56,7 @@ const documentAssetSchema = new Schema<DocumentAsset>({
 
 const superAdminSchema = new Schema<SuperAdmin>({
   ...identity,
+  ...loginOtpFields,
   name: { type: String, required: true, trim: true },
   username: { type: String, required: true, trim: true, lowercase: true },
   email: { type: String, required: true, trim: true, lowercase: true },
@@ -71,6 +80,7 @@ const mpesaConfigSchema = new Schema<NonNullable<Landlord['mpesaConfig']>>({
 
 const landlordSchema = new Schema<Landlord>({
   ...identity,
+  ...loginOtpFields,
   name: { type: String, required: true, trim: true },
   firstName: { type: String, trim: true },
   lastName: { type: String, trim: true },
@@ -106,6 +116,7 @@ const propertySchema = new Schema<Property>({
   landlordId: { type: String, required: true, index: true },
   name: { type: String, required: true, trim: true },
   location: { type: String, required: true, trim: true },
+  coOwnerIds: { type: [String], default: [] },
   caretakerId: { type: String },
   waterRate: { type: Number, min: 0 },
   garbageFee: { type: Number, min: 0 },
@@ -118,6 +129,7 @@ propertySchema.index({ 'units.id': 1 }, { unique: true, sparse: true });
 
 const tenantSchema = new Schema<Tenant>({
   ...identity,
+  ...loginOtpFields,
   landlordId: { type: String, required: true },
   propertyId: { type: String, required: true },
   unitId: { type: String, required: true },
@@ -168,6 +180,7 @@ tenantSchema.index({ passwordResetTokenHash: 1 }, { sparse: true });
 
 const caretakerSchema = new Schema<Caretaker>({
   ...identity,
+  ...loginOtpFields,
   landlordId: { type: String, required: true },
   propertyId: { type: String },
   propertyIds: { type: [String] },
@@ -191,6 +204,29 @@ caretakerSchema.index({ landlordId: 1, propertyIds: 1 });
 caretakerSchema.index({ username: 1 }, { unique: true, sparse: true });
 caretakerSchema.index({ invitationTokenHash: 1 }, { sparse: true });
 caretakerSchema.index({ passwordResetTokenHash: 1 }, { sparse: true });
+
+const coOwnerSchema = new Schema<CoOwner>({
+  ...identity,
+  ...loginOtpFields,
+  landlordId: { type: String, required: true, index: true },
+  name: { type: String, required: true, trim: true },
+  email: { type: String, required: true, trim: true, lowercase: true },
+  phone: { type: String, required: true, trim: true },
+  username: { type: String, trim: true, lowercase: true },
+  password: { type: String },
+  role: { type: String, required: true, enum: ['co_owner'] },
+  propertyIds: { type: [String], required: true, default: [] },
+  createdAt: { type: String, required: true },
+  profileCompleted: { type: Boolean, required: true, default: false },
+  invitationTokenHash: { type: String },
+  invitationExpiresAt: { type: String },
+  passwordResetTokenHash: { type: String },
+  passwordResetExpiresAt: { type: String }
+}, schemaOptions);
+coOwnerSchema.index({ email: 1 }, { unique: true });
+coOwnerSchema.index({ username: 1 }, { unique: true, sparse: true });
+coOwnerSchema.index({ invitationTokenHash: 1 }, { sparse: true });
+coOwnerSchema.index({ passwordResetTokenHash: 1 }, { sparse: true });
 
 const paymentSchema = new Schema<Payment>({
   ...identity,
@@ -449,6 +485,7 @@ subscriptionInvoiceSchema.index({ receiptNumber: 1 }, { sparse: true });
 
 export const SuperAdminModel = models.RentflowSuperAdmin || model<SuperAdmin>('RentflowSuperAdmin', superAdminSchema, 'superAdmins');
 export const LandlordModel = models.RentflowLandlord || model<Landlord>('RentflowLandlord', landlordSchema, 'landlords');
+export const CoOwnerModel = models.RentflowCoOwner || model<CoOwner>('RentflowCoOwner', coOwnerSchema, 'coOwners');
 export const PropertyModel = models.RentflowProperty || model<Property>('RentflowProperty', propertySchema, 'properties');
 export const TenantModel = models.RentflowTenant || model<Tenant>('RentflowTenant', tenantSchema, 'tenants');
 export const CaretakerModel = models.RentflowCaretaker || model<Caretaker>('RentflowCaretaker', caretakerSchema, 'caretakers');

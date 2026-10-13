@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import crypto from 'crypto';
-import { AuthenticatedRequest, hashInvitationToken, hashPassword } from '../middleware/security';
+import { AuthenticatedRequest, clearLoginOtpChallenge, hashInvitationToken, hashPassword } from '../middleware/security';
 import { createId, Tenant } from '../models/store';
 import {
   ensureUnlocked,
@@ -40,7 +40,7 @@ const tenantSchema = z.object({
 
 function emailInUse(context: NonNullable<ReturnType<typeof getWorkspaceContext>>, value: string, exceptId?: string) {
   if (!value) return false;
-  return [...context.db.landlords, ...context.db.caretakers, ...context.db.tenants]
+  return [...context.db.landlords, ...context.db.coOwners, ...context.db.caretakers, ...context.db.tenants]
     .some((item) => item.id !== exceptId && item.email && item.email.toLowerCase() === value.toLowerCase());
 }
 
@@ -51,7 +51,7 @@ function findUnit(context: NonNullable<ReturnType<typeof getWorkspaceContext>>, 
 
 router.post('/tenants', async (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const parsed = tenantSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
@@ -75,7 +75,7 @@ router.post('/tenants', async (req: AuthenticatedRequest, res) => {
     res.status(400).json({ message: 'Tenant email is required so the password setup link can be delivered.' });
     return;
   }
-  if (parsed.data.username && [...context.db.landlords, ...context.db.caretakers, ...context.db.tenants].some((item) => item.username?.toLowerCase() === parsed.data.username!.toLowerCase())) {
+  if (parsed.data.username && [...context.db.landlords, ...context.db.coOwners, ...context.db.caretakers, ...context.db.tenants].some((item) => item.username?.toLowerCase() === parsed.data.username!.toLowerCase())) {
     res.status(409).json({ message: 'That username is already used by another account.' });
     return;
   }
@@ -152,7 +152,7 @@ router.put('/tenants/:tenantId/profile', async (req: AuthenticatedRequest, res) 
 
 router.post('/tenants/:tenantId/transfer', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   const parsed = z.object({ propertyId: nonEmpty, unitId: nonEmpty }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
@@ -163,6 +163,8 @@ router.post('/tenants/:tenantId/transfer', (req: AuthenticatedRequest, res) => {
     res.status(404).json({ message: 'Tenant not found.' });
     return;
   }
+  if (!requirePropertyAccess(context, res, tenant.propertyId)) return;
+  if (!requirePropertyAccess(context, res, parsed.data.propertyId)) return;
   const destination = findUnit(context, parsed.data.propertyId, parsed.data.unitId);
   if (!destination.property || !destination.unit) {
     res.status(404).json({ message: 'Destination property or unit was not found.' });
@@ -188,7 +190,7 @@ router.post('/tenants/:tenantId/transfer', (req: AuthenticatedRequest, res) => {
 
 router.post('/tenants/:tenantId/account', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   const parsed = z.object({ active: z.boolean() }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
@@ -199,6 +201,8 @@ router.post('/tenants/:tenantId/account', (req: AuthenticatedRequest, res) => {
     res.status(404).json({ message: 'Tenant not found.' });
     return;
   }
+  if (!requirePropertyAccess(context, res, tenant.propertyId)) return;
+  if (!parsed.data.active) clearLoginOtpChallenge(tenant);
   tenant.accountActive = parsed.data.active;
   recordAudit(context.db, context.actor, parsed.data.active ? 'activated' : 'deactivated', 'tenant-account', tenant.id, tenant.fullName);
   sendWorkspace(res, context, parsed.data.active ? 'Tenant account activated.' : 'Tenant account deactivated.');
@@ -206,7 +210,7 @@ router.post('/tenants/:tenantId/account', (req: AuthenticatedRequest, res) => {
 
 router.put('/tenants/:tenantId', async (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const tenant = context.db.tenants.find((item) => item.id === req.params.tenantId && item.landlordId === context.landlord.id);
   if (!tenant) {
     res.status(404).json({ message: 'Tenant not found.' });
@@ -242,6 +246,7 @@ router.put('/tenants/:tenantId', async (req: AuthenticatedRequest, res) => {
     unit.occupied = true;
     unit.tenantId = tenant.id;
   }
+  if (tenant.email.toLowerCase() !== parsed.data.email.toLowerCase() || Boolean(parsed.data.password)) clearLoginOtpChallenge(tenant);
   const previousDeposit = Number(tenant.depositAmount || 0);
   Object.assign(tenant, {
     propertyId: property.id,
@@ -272,7 +277,7 @@ router.put('/tenants/:tenantId', async (req: AuthenticatedRequest, res) => {
 
 router.post('/tenants/:tenantId/vacate', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const tenant = context.db.tenants.find((item) => item.id === req.params.tenantId && item.landlordId === context.landlord.id);
   if (!tenant) {
     res.status(404).json({ message: 'Tenant not found.' });
