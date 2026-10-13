@@ -62,7 +62,9 @@ const superAdminSchema = new Schema<SuperAdmin>({
   email: { type: String, required: true, trim: true, lowercase: true },
   password: { type: String, required: true },
   role: { type: String, required: true, enum: ['super_admin'] },
-  createdAt: { type: String, required: true }
+  createdAt: { type: String, required: true },
+  passwordResetTokenHash: { type: String },
+  passwordResetExpiresAt: { type: String }
 }, schemaOptions);
 superAdminSchema.index({ email: 1 }, { unique: true });
 superAdminSchema.index({ username: 1 }, { unique: true });
