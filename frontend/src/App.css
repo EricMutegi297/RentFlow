@@ -98,6 +98,11 @@ button { letter-spacing: 0; }
 .split-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 
 .form-panel { display: grid; gap: 14px; }
+.agreement-upload-panel { width: min(620px, calc(100vw - 32px)); text-align: left; }
+.agreement-upload-panel h1 { margin: 0; color: #101828; font-size: 1.35rem; }
+.agreement-upload-panel > p { margin: 0; color: #475467; line-height: 1.5; }
+.file-upload-field { padding: 12px; border: 1px dashed #98a2b3; border-radius: 6px; background: #f9fafb; }
+.agreement-reminder { display: flex; align-items: center; gap: 10px; border-color: #fedf89; background: #fffaeb; color: #93370d; font-size: .86rem; line-height: 1.45; }
 .co-owner-panel { display: grid; gap: 12px; margin: 18px 0; padding: 16px; border: 1px solid #eaecf0; border-radius: 8px; background: #fcfcfd; }
 .co-owner-heading { display: flex; align-items: center; gap: 8px; color: #344054; }
 .co-owner-list { display: grid; gap: 8px; }

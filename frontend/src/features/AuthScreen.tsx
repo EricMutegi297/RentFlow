@@ -12,11 +12,19 @@ export function AuthScreen({ loading, onSubmit, initialMode = 'login', mfaChalle
   onCancelMfa: () => void
   onResendMfa: () => Promise<void>
 }) {
-  const resetToken = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('passwordReset') || ''
-  const [mode, setMode] = useState<AuthMode>(resetToken ? 'reset' : initialMode)
+  const resetParams = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search)
+  const resetToken = resetParams?.get('passwordReset') || ''
+  const [mode, setMode] = useState<AuthMode>(resetParams?.has('passwordReset') ? 'reset' : initialMode)
   const [showPassword, setShowPassword] = useState(false)
   const [values, setValues] = useState<AuthValues>({ firstName: '', lastName: '', username: '', identifier: '', email: '', password: '', token: resetToken })
   const activeMode = mfaChallenge ? 'verify-otp' : mode
+  const returnToLogin = () => {
+    if (activeMode === 'reset') {
+      window.history.replaceState({}, '', `${window.location.pathname}?auth=login`)
+    }
+    setValues((current) => ({ ...current, password: '', token: undefined }))
+    setMode('login')
+  }
 
   return (
     <main className="auth-layout">
@@ -40,6 +48,7 @@ export function AuthScreen({ loading, onSubmit, initialMode = 'login', mfaChalle
           {activeMode === 'verify-otp' && <label><span>Six-digit email code</span><input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={values.otp || ''} onChange={(event) => setValues({ ...values, otp: event.target.value.replace(/\D/g, '').slice(0, 6) })} required /></label>}
           <button className="primary-button full" disabled={loading}>{loading ? 'Please wait' : activeMode === 'login' ? 'Sign in' : activeMode === 'signup' ? 'Create account' : activeMode === 'forgot' ? 'Send reset link' : activeMode === 'reset' ? 'Reset password' : 'Verify code'} <ArrowRight size={18} /></button>
           {activeMode === 'login' && <button type="button" className="text-button" onClick={() => setMode('forgot')}>Forgot your password?</button>}
+          {(activeMode === 'forgot' || activeMode === 'reset') && <button type="button" className="text-button" onClick={returnToLogin}>Back to sign in</button>}
           {(activeMode === 'login' || activeMode === 'signup') && <button type="button" className="text-button" onClick={() => setMode(activeMode === 'signup' ? 'login' : 'signup')}>{activeMode === 'signup' ? 'Already have an account? Sign in' : 'New to Nyumbara? Create an account'}</button>}
           {activeMode === 'verify-otp' && <button type="button" className="text-button" disabled={loading} onClick={() => { setValues((current) => ({ ...current, otp: '' })); void onResendMfa() }}>Send a new code</button>}
           {activeMode === 'verify-otp' && <button type="button" className="text-button" onClick={() => { setMode('login'); setValues((current) => ({ ...current, password: '', otp: '', challengeId: undefined })); onCancelMfa() }}>Back to sign in</button>}

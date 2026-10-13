@@ -19,6 +19,13 @@ const nav = [
 export function TenantDashboard({ workspace, loading, onAction, onDownload, onRefresh, onLogout }: { workspace: Workspace; loading: boolean; onAction: WorkspaceAction; onDownload: DownloadAction; onRefresh: () => void; onLogout: () => void }) {
   const [view, setView] = useState<View>('home')
   const tenant = workspace.tenants[0]
+  const tenantAmountDue = Math.max(0,
+    Number(tenant?.balance || 0) +
+    Number(tenant?.depositBalance || 0) +
+    Number(tenant?.agreementFeeBalance || 0) +
+    Number(tenant?.waterBalance || 0) +
+    Number(tenant?.garbageBalance || 0)
+  )
   const property = workspace.properties[0]
   const unit = workspace.properties.find((item) => item.id === tenant?.propertyId)?.units.find((item) => item.id === tenant?.unitId) || property?.units[0]
   const tenantPayments = workspace.payments
@@ -38,7 +45,47 @@ export function TenantDashboard({ workspace, loading, onAction, onDownload, onRe
     return date
   })()
   return <DashboardShell workspace={workspace} active={view} nav={nav} loading={loading} onNavigate={setView} onRefresh={onRefresh} onLogout={onLogout}>
-    {view === 'home' && <div className="page-stack"><section className="metrics-grid compact"><Metric label="Monthly rent" value={currency.format(tenant?.monthlyRent || 0)} /><Metric label="Rent balance" value={currency.format(tenant?.balance || 0)} /><Metric label="Water balance" value={currency.format(tenant?.waterBalance || 0)} /><Metric label="Garbage balance" value={currency.format(tenant?.garbageBalance || 0)} /><Metric label="Deposit held" value={currency.format(tenant?.depositBalance || 0)} /><Metric label="My payment standing" value={(tenant?.balance || 0) + (tenant?.waterBalance || 0) + (tenant?.garbageBalance || 0) + (tenant?.depositBalance || 0) <= 0 ? 'Current' : 'Amount due'} detail="Only your account is shown" /></section><section className="split-grid"><div className="panel"><SectionHeading title="Current unit" /><dl className="detail-list"><div><dt>Unit</dt><dd>{unit?.name || '-'}</dd></div><div><dt>Monthly rent</dt><dd>{currency.format(tenant?.monthlyRent || 0)}</dd></div><div><dt>Outstanding</dt><dd>{currency.format((tenant?.balance || 0) + (tenant?.waterBalance || 0) + (tenant?.garbageBalance || 0))}</dd></div><div><dt>Next due date</dt><dd>{shortDate(nextDueDate.toISOString())}</dd></div><div><dt>Lease expires</dt><dd>{shortDate(tenant?.leaseEnd)}</dd></div></dl></div><div className="panel"><SectionHeading title="Lease details" /><dl className="detail-list"><div><dt>Property</dt><dd>{propertyName(workspace.properties, tenant?.propertyId || '')}</dd></div><div><dt>Lease period</dt><dd>{shortDate(tenant?.leaseStart)} to {shortDate(tenant?.leaseEnd)}</dd></div><div><dt>Water rate</dt><dd>{currency.format(unit?.waterRate || 0)} / unit</dd></div><div><dt>Maintenance requests</dt><dd>{workspace.maintenanceIssues.filter((issue) => issue.status !== 'resolved').length} active</dd></div><div><dt>Unread notices</dt><dd>{workspace.notices.filter((notice) => notice.read === false).length}</dd></div></dl></div></section><section className="panel"><SectionHeading title="Payment history" description="Only payments recorded against your account are shown." /><div className="table-wrap"><table className="data-table payment-history-table"><thead><tr><th>Month</th><th>Amount paid</th><th>Status</th></tr></thead><tbody>{monthlyPayments.map((payment) => <tr key={payment.month}><td>{new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' }).format(new Date(`${payment.month}-01T00:00:00`))}</td><td><strong>{currency.format(payment.amount)}</strong></td><td><span className="status-badge active">{payment.status}</span></td></tr>)}</tbody></table>{monthlyPayments.length === 0 && <span className="muted">Your payment history will appear here after a payment is recorded.</span>}</div></section><section className="panel"><SectionHeading title="Unit" /><div className="unit-summary"><Home size={22} /><div><strong>{property?.name} · {unit?.name}</strong><span>{property?.location}</span></div></div></section></div>}
+    {tenant && workspace.currentUser.agreementUploadDueAt && !workspace.currentUser.agreementUploaded && !workspace.currentUser.agreementUploadRequired && <section className="panel agreement-reminder" role="status">
+      <FileText size={19} />
+      <span>Please upload your signed tenancy agreement by {shortDate(workspace.currentUser.agreementUploadDueAt)}. Access will be restricted if it is not uploaded within the first week.</span>
+    </section>}
+    {tenant && Number(tenant.agreementFeeBalance || 0) > 0 && <section className="panel agreement-reminder" role="status">
+      <FileText size={19} />
+      <span>Unpaid agreement fee: {currency.format(tenant.agreementFeeBalance || 0)}. It is included in your total amount due of {currency.format(tenantAmountDue)}.</span>
+    </section>}
+    {view === 'home' && <div className="page-stack">
+      <section className="metrics-grid compact">
+        <Metric label="Monthly rent" value={currency.format(tenant?.monthlyRent || 0)} />
+        <Metric label="Rent balance" value={currency.format(tenant?.balance || 0)} />
+        <Metric label="Agreement fee due" value={currency.format(tenant?.agreementFeeBalance || 0)} />
+        <Metric label="Water balance" value={currency.format(tenant?.waterBalance || 0)} />
+        <Metric label="Garbage balance" value={currency.format(tenant?.garbageBalance || 0)} />
+        <Metric label="Deposit held" value={currency.format(tenant?.depositBalance || 0)} />
+        <Metric label="My payment standing" value={tenantAmountDue <= 0 ? 'Current' : 'Amount due'} detail={`Total due ${currency.format(tenantAmountDue)}`} />
+      </section>
+      <section className="split-grid">
+        <div className="panel"><SectionHeading title="Current unit" /><dl className="detail-list">
+          <div><dt>Unit</dt><dd>{unit?.name || '-'}</dd></div>
+          <div><dt>Monthly rent</dt><dd>{currency.format(tenant?.monthlyRent || 0)}</dd></div>
+          <div><dt>Total amount due</dt><dd>{currency.format(tenantAmountDue)}</dd></div>
+          <div><dt>Next due date</dt><dd>{shortDate(nextDueDate.toISOString())}</dd></div>
+          <div><dt>Lease expires</dt><dd>{shortDate(tenant?.leaseEnd)}</dd></div>
+        </dl></div>
+        <div className="panel"><SectionHeading title="Lease details" /><dl className="detail-list">
+          <div><dt>Property</dt><dd>{propertyName(workspace.properties, tenant?.propertyId || '')}</dd></div>
+          <div><dt>Lease period</dt><dd>{shortDate(tenant?.leaseStart)} to {shortDate(tenant?.leaseEnd)}</dd></div>
+          <div><dt>Water rate</dt><dd>{currency.format(unit?.waterRate || 0)} / unit</dd></div>
+          <div><dt>Maintenance requests</dt><dd>{workspace.maintenanceIssues.filter((issue) => issue.status !== 'resolved').length} active</dd></div>
+          <div><dt>Unread notices</dt><dd>{workspace.notices.filter((notice) => notice.read === false).length}</dd></div>
+        </dl></div>
+      </section>
+      <section className="panel"><SectionHeading title="Payment history" description="Only payments recorded against your account are shown." />
+        <div className="table-wrap"><table className="data-table payment-history-table"><thead><tr><th>Month</th><th>Amount paid</th><th>Status</th></tr></thead>
+          <tbody>{monthlyPayments.map((payment) => <tr key={payment.month}><td>{new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' }).format(new Date(`${payment.month}-01T00:00:00`))}</td><td><strong>{currency.format(payment.amount)}</strong></td><td><span className="status-badge active">{payment.status}</span></td></tr>)}</tbody>
+        </table>{monthlyPayments.length === 0 && <span className="muted">Your payment history will appear here after a payment is recorded.</span>}</div>
+      </section>
+      <section className="panel"><SectionHeading title="Unit" /><div className="unit-summary"><Home size={22} /><div><strong>{property?.name} · {unit?.name}</strong><span>{property?.location}</span></div></div></section>
+    </div>}
     {view === 'lease' && <LeaseView workspace={workspace} locked={workspace.access.locked} onAction={onAction} readOnly />}
     {view === 'payments' && <FinanceView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onDownload={onDownload} />}
     {view === 'maintenance' && <OperationsView workspace={workspace} locked={workspace.access.locked} onAction={onAction} mode="maintenance" />}

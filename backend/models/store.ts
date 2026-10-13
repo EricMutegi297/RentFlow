@@ -114,6 +114,7 @@ export interface Property {
   coOwnerIds?: string[];
   caretakerId?: string;
   waterRate?: number;
+  agreementFee?: number;
   garbageFee?: number;
   createdAt: string;
   units: PropertyUnit[];
@@ -144,6 +145,10 @@ export interface Tenant extends LoginOtpFields {
   garbageBalance?: number;
   depositAmount?: number;
   depositBalance?: number;
+  agreementFeeAmount?: number;
+  agreementFeeBalance?: number;
+  agreementUploadDueAt?: string;
+  agreementDocumentId?: string;
   leaseDocumentUrl?: string;
   documents?: DocumentAsset[];
   status?: 'active' | 'vacated';
@@ -194,7 +199,7 @@ export interface Payment {
   method: string;
   reference: string;
   receiptNumber: string;
-  category: 'rent' | 'water' | 'garbage' | 'deposit';
+  category: 'rent' | 'water' | 'garbage' | 'deposit' | 'agreement';
   status?: 'pending' | 'completed' | 'failed';
   provider?: 'manual' | 'mpesa';
   phone?: string;
@@ -206,7 +211,7 @@ export interface Payment {
   createdAt: string;
 }
 
-export type LedgerCategory = 'rent' | 'water' | 'garbage' | 'deposit' | 'adjustment' | 'penalty' | 'credit';
+export type LedgerCategory = 'rent' | 'water' | 'garbage' | 'deposit' | 'agreement' | 'adjustment' | 'penalty' | 'credit';
 
 export interface LedgerEntry {
   id: string;
@@ -372,7 +377,7 @@ export interface MpesaTransaction {
   tenantId?: string;
   paidByTenantId?: string;
   paidByTenantName?: string;
-  purpose: 'rent' | 'water' | 'garbage' | 'deposit' | 'arrears' | 'subscription';
+  purpose: 'rent' | 'water' | 'garbage' | 'deposit' | 'agreement' | 'arrears' | 'subscription';
   plan?: SubscriptionPlan;
   amount: number;
   phone: string;

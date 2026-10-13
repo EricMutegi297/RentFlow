@@ -71,6 +71,34 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   return payload as T
 }
 
+export async function uploadProtected<T>(path: string, file: File): Promise<T> {
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 30000)
+  let response: Response
+  try {
+    const form = new FormData()
+    form.append('file', file)
+    response = await fetch(`${getApiBase()}${path}`, {
+      method: 'POST',
+      credentials: 'include',
+      signal: controller.signal,
+      body: form,
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('The upload timed out. Please try again.')
+    }
+    throw error
+  } finally {
+    window.clearTimeout(timeout)
+  }
+
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) throw new ApiError(payload?.message || 'Upload failed.', response.status)
+  if (!payload || typeof payload !== 'object') throw new Error('The server returned an invalid upload response.')
+  return payload as T
+}
+
 export async function downloadProtected(path: string, filename: string) {
   const response = await fetch(`${getApiBase()}${path}`, {
     credentials: 'include',

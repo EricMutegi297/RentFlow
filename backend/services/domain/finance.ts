@@ -59,7 +59,7 @@ export function createCompletedPayment(
     landlordId: string;
     tenantId: string;
     amount: number;
-    category: 'rent' | 'water' | 'garbage' | 'deposit';
+    category: 'rent' | 'water' | 'garbage' | 'deposit' | 'agreement';
     method: string;
     reference: string;
     provider: 'manual' | 'mpesa';
@@ -103,6 +103,8 @@ export function createCompletedPayment(
     applyGarbagePayment(db, tenant.id, input.amount);
   } else if (input.category === 'deposit') {
     tenant.depositBalance = Number(Math.max(0, (tenant.depositBalance || 0) - input.amount).toFixed(2));
+  } else if (input.category === 'agreement') {
+    tenant.agreementFeeBalance = Number(Math.max(0, (tenant.agreementFeeBalance || 0) - input.amount).toFixed(2));
   } else {
     tenant.balance = Number(Math.max(0, tenant.balance - input.amount).toFixed(2));
   }
@@ -157,7 +159,8 @@ export function createTenantInvoice(
   const lines = [
     { category: 'rent' as const, description: `Rent - ${input.month}`, amount: Number(tenant.monthlyRent || 0) },
     { category: 'water' as const, description: `Water - ${input.month}`, amount: Number(tenant.waterBalance || 0) },
-    { category: 'garbage' as const, description: `Garbage - ${input.month}`, amount: Number(tenant.garbageBalance || 0) }
+    { category: 'garbage' as const, description: `Garbage - ${input.month}`, amount: Number(tenant.garbageBalance || 0) },
+    { category: 'agreement' as const, description: 'Outstanding tenancy agreement fee', amount: Number(tenant.agreementFeeBalance || 0) }
   ].filter((line) => line.amount > 0);
   const total = Number(lines.reduce((sum, line) => sum + line.amount, 0).toFixed(2));
   const invoice = {
@@ -180,7 +183,7 @@ export function createTenantInvoice(
   db.ledgerEntries ||= [];
   const ledgerEntries = db.ledgerEntries;
   db.tenantInvoices.push(invoice);
-  lines.forEach((line) => ledgerEntries.push({
+  lines.filter((line) => line.category !== 'agreement').forEach((line) => ledgerEntries.push({
     id: createId('ledger'),
     landlordId: input.landlordId,
     tenantId: tenant.id,
@@ -231,8 +234,8 @@ export function completeMpesaTransaction(db: DatabaseShape, transaction: MpesaTr
 
   if (!transaction.tenantId) throw new Error('Payment transaction has no tenant.');
   const categories = transaction.purpose === 'arrears'
-    ? (['rent', 'deposit', 'water', 'garbage'] as const)
-    : [transaction.purpose as 'rent' | 'water' | 'garbage' | 'deposit'];
+    ? (['rent', 'deposit', 'agreement', 'water', 'garbage'] as const)
+    : [transaction.purpose as 'rent' | 'water' | 'garbage' | 'deposit' | 'agreement'];
   let remaining = transaction.amount;
   categories.forEach((category) => {
     if (remaining <= 0) return;
@@ -240,6 +243,7 @@ export function completeMpesaTransaction(db: DatabaseShape, transaction: MpesaTr
     if (!tenant) throw new Error('Payment transaction has no valid tenant.');
     const balance = category === 'rent' ? tenant.balance
       : category === 'deposit' ? Number(tenant.depositBalance || 0)
+        : category === 'agreement' ? Number(tenant.agreementFeeBalance || 0)
         : category === 'water' ? Number(tenant.waterBalance || 0)
           : Number(tenant.garbageBalance || 0);
     const amount = Math.min(Math.max(0, balance), remaining);

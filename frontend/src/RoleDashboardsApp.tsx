@@ -7,6 +7,7 @@ import { LandlordDashboard } from './features/landlord/LandlordDashboard'
 import { CaretakerDashboard } from './features/caretaker/CaretakerDashboard'
 import { TenantDashboard } from './features/tenant/TenantDashboard'
 import { TenantProfileSetup } from './features/tenant/TenantProfileSetup'
+import { AgreementUploadRequired } from './features/tenant/AgreementUploadRequired'
 import { CaretakerInviteScreen } from './features/CaretakerInviteScreen'
 import { PublicHome } from './features/PublicHome'
 import { SuperAdminDashboard } from './features/admin/SuperAdminDashboard'
@@ -50,7 +51,15 @@ export default function RoleDashboardsApp() {
       await Promise.resolve()
       if (!active) return
 
-      const token = new URLSearchParams(window.location.search).get('caretakerInvite') || ''
+      const searchParams = new URLSearchParams(window.location.search)
+      if (searchParams.has('passwordReset')) {
+        clearToken()
+        setAuthMode('login')
+        setShowPublicHome(false)
+        setRestoring(false)
+        return
+      }
+      const token = searchParams.get('caretakerInvite') || ''
       if (token) {
         setInvitationToken(token)
         setRestoring(false)
@@ -81,6 +90,21 @@ export default function RoleDashboardsApp() {
 
     return () => { active = false }
   }, [])
+
+  useEffect(() => {
+    if (!workspace || !('landlord' in workspace) || workspace.currentUser.role !== 'tenant' ||
+      workspace.currentUser.agreementUploaded || !workspace.currentUser.agreementUploadDueAt) return
+    const dueAt = new Date(workspace.currentUser.agreementUploadDueAt).getTime()
+    const delay = dueAt - Date.now()
+    if (!Number.isFinite(dueAt) || delay <= 0) return
+    let active = true
+    const timeout = window.setTimeout(() => {
+      void apiRequest<{ workspace: AppWorkspace }>('/auth/me')
+        .then((data) => { if (active) setWorkspace(data.workspace) })
+        .catch((agreementError) => { if (active) setError(agreementError instanceof Error ? agreementError.message : 'Could not refresh agreement status.') })
+    }, delay + 100)
+    return () => { active = false; window.clearTimeout(timeout) }
+  }, [workspace])
 
   useEffect(() => {
     const handleInstallPrompt = (event: Event) => {
@@ -162,9 +186,10 @@ export default function RoleDashboardsApp() {
         const data = await apiRequest<{ message: string }>('/auth/reset-password', { method: 'POST', body: JSON.stringify({ token: values.token, password: values.password }) })
         clearToken()
         setWorkspace(null)
-        window.history.replaceState({}, '', window.location.pathname)
+        window.history.replaceState({}, '', `${window.location.pathname}?auth=login`)
+        setAuthMode('login')
+        setShowPublicHome(false)
         setMessage(data.message)
-        window.location.assign(window.location.pathname)
         return
       }
       const body = mode === 'signup' ? values : { identifier: values.identifier, password: values.password }
@@ -261,15 +286,23 @@ export default function RoleDashboardsApp() {
 
   if (invitationToken && !workspace) return <CaretakerInviteScreen token={invitationToken} loading={loading} onComplete={(nextMessage) => { setInvitationToken(''); window.history.replaceState({}, '', window.location.pathname); setMessage(nextMessage) }} />
 
+  const agreementUploadRequired = Boolean(
+    workspace &&
+    'landlord' in workspace &&
+    workspace.currentUser.role === 'tenant' &&
+    workspace.currentUser.agreementUploadRequired
+  )
+
   return <div className="app-shell">
     {message && <div className="toast success"><CheckCircle2 size={18} /><span>{message}</span><button title="Dismiss" onClick={() => setMessage('')}><X size={16} /></button></div>}
     {error && <div className="toast error"><AlertCircle size={18} /><span>{error}</span><button title="Dismiss" onClick={() => setError('')}><X size={16} /></button></div>}
-    {workspace && 'landlord' in workspace && workspace.currentUser.role === 'tenant' && workspace.currentUser.profileComplete === false && <TenantProfileSetup workspace={workspace} onComplete={(nextWorkspace) => { setWorkspace(nextWorkspace); setMessage('Profile completed successfully.') }} />}
+    {workspace && 'landlord' in workspace && workspace.currentUser.role === 'tenant' && agreementUploadRequired && <AgreementUploadRequired workspace={workspace} onUploaded={(nextWorkspace) => { setWorkspace(nextWorkspace); setMessage('Signed agreement uploaded. Your account access has been restored.') }} onLogout={logout} />}
+    {workspace && 'landlord' in workspace && workspace.currentUser.role === 'tenant' && !agreementUploadRequired && workspace.currentUser.profileComplete === false && <TenantProfileSetup workspace={workspace} onComplete={(nextWorkspace) => { setWorkspace(nextWorkspace); setMessage('Profile completed successfully.') }} />}
     {!workspace && showPublicHome && <PublicHome onGetStarted={() => openAuth('signup')} onSignIn={() => openAuth('login')} onInstall={() => void installApp()} />}
-    {!workspace && !showPublicHome && <AuthScreen loading={loading} initialMode={authMode} mfaChallenge={mfaChallenge} onCancelMfa={() => setMfaChallenge(null)} onResendMfa={() => submitAuth('resend-otp', { firstName: '', lastName: '', username: '', identifier: '', email: '', password: '' })} onSubmit={submitAuth} />}
+    {!workspace && !showPublicHome && <AuthScreen key={new URLSearchParams(window.location.search).has('passwordReset') ? 'password-reset' : authMode} loading={loading} initialMode={authMode} mfaChallenge={mfaChallenge} onCancelMfa={() => setMfaChallenge(null)} onResendMfa={() => submitAuth('resend-otp', { firstName: '', lastName: '', username: '', identifier: '', email: '', password: '' })} onSubmit={submitAuth} />}
     {workspace && 'landlord' in workspace && (workspace.currentUser.role === 'landlord' || workspace.currentUser.role === 'co_owner') && <LandlordDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
     {workspace && 'landlord' in workspace && workspace.currentUser.role === 'caretaker' && <CaretakerDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
-    {workspace && 'landlord' in workspace && workspace.currentUser.role === 'tenant' && workspace.currentUser.profileComplete !== false && <TenantDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
+    {workspace && 'landlord' in workspace && workspace.currentUser.role === 'tenant' && !agreementUploadRequired && workspace.currentUser.profileComplete !== false && <TenantDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
     {workspace && 'platform' in workspace && <SuperAdminDashboard workspace={workspace} loading={loading} onRefresh={() => void refresh()} onLogout={logout} />}
   </div>
 }

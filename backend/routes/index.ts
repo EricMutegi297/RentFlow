@@ -1,6 +1,8 @@
-import { Router } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { sendCurrentWorkspace } from '../controllers/workspace';
+import { readDb } from '../models/store';
+import { tenantAgreementUploadIsRequired } from '../services/domain/workspace';
 import authRoutes from './auth';
 import caretakerRoutes from './caretakers';
 import documentRoutes from './documents';
@@ -51,6 +53,25 @@ router.get('/roadmap', (_req, res) => {
 router.use('/auth', authRoutes);
 router.use('/mpesa', mpesaRoutes);
 router.use(requireAuth);
+router.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  if (req.auth?.role !== 'tenant') {
+    next();
+    return;
+  }
+  const tenant = readDb().tenants.find((item) =>
+    item.id === req.auth?.sub && item.landlordId === req.auth?.landlordId
+  );
+  if (!tenant || !tenantAgreementUploadIsRequired(tenant)) {
+    next();
+    return;
+  }
+  const allowedUploadPath = `/landlords/${encodeURIComponent(tenant.landlordId)}/tenants/${encodeURIComponent(tenant.id)}/documents/tenant-lease`;
+  if (req.method === 'POST' && req.path === allowedUploadPath) {
+    next();
+    return;
+  }
+  res.status(403).json({ message: 'Your one-week deadline has passed. Upload your signed tenancy agreement to continue using Nyumbara.', agreementUploadRequired: true });
+});
 router.use(documentRoutes);
 
 router.get('/workspace', (req: AuthenticatedRequest, res) => sendCurrentWorkspace(req, res));

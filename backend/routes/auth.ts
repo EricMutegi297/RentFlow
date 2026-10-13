@@ -6,7 +6,7 @@ import { AuthenticatedRequest, clearAccessCookie, clearLoginOtpChallenge, create
 import { addDays } from '../utils/trial';
 import { buildPlatformWorkspace, buildWorkspace, getWorkspaceContext, recordAudit } from '../services/domain/workspace';
 import { email, validationMessage } from '../services/domain/validation';
-import { sendLoginOtp, sendPasswordReset } from '../services/integrations/email';
+import { isEmailConfigured, sendLoginOtp, sendPasswordReset } from '../services/integrations/email';
 
 const router = Router();
 
@@ -357,16 +357,29 @@ router.post('/verify-login-otp', async (req, res) => {
 router.post('/forgot-password', async (req, res) => {
   const parsed = resetRequestSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: validationMessage(parsed.error) }); return; }
+  if (process.env.NODE_ENV === 'production' && !isEmailConfigured()) {
+    res.status(503).json({ message: 'Password reset email is temporarily unavailable. Please try again later or contact support.' });
+    return;
+  }
   const db = readDb();
   const identity = findByIdentifier(db, parsed.data.identifier);
   if (identity?.role !== 'super_admin' && identity?.user.email) {
     const token = crypto.randomBytes(32).toString('hex');
     identity.user.passwordResetTokenHash = hashInvitationToken(token);
     identity.user.passwordResetExpiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    const delivery = await sendPasswordReset({ email: identity.user.email, name: identity.name, token });
-    writeDb(db);
-    res.json({ message: delivery.delivered ? 'If the account exists, a password reset link has been sent.' : `If the account exists, use this local reset link: ${delivery.url}` });
-    return;
+    await writeDbAndWait(db);
+    try {
+      const delivery = await sendPasswordReset({ email: identity.user.email, name: identity.name, token });
+      if (!delivery.delivered && process.env.NODE_ENV !== 'production') {
+        res.json({ message: `If the account exists, use this local reset link: ${delivery.url}` });
+        return;
+      }
+    } catch {
+      delete identity.user.passwordResetTokenHash;
+      delete identity.user.passwordResetExpiresAt;
+      await writeDbAndWait(db);
+      console.error('Password reset email delivery failed.');
+    }
   }
   res.json({ message: 'If the account exists, a password reset link has been sent.' });
 });
@@ -384,7 +397,8 @@ router.post('/reset-password', async (req, res) => {
   clearLoginOtpChallenge(user);
   delete user.passwordResetTokenHash;
   delete user.passwordResetExpiresAt;
-  writeDb(db);
+  await writeDbAndWait(db);
+  clearAccessCookie(res);
   res.json({ message: 'Password reset successfully. Please sign in.' });
 });
 

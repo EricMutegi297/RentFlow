@@ -20,7 +20,7 @@ const router = Router({ mergeParams: true });
 const paymentSchema = z.object({
   tenantId: z.string().min(1, 'Choose a tenant.'),
   amount: positiveMoney,
-  category: z.enum(['rent', 'water', 'garbage', 'deposit']).default('rent'),
+  category: z.enum(['rent', 'water', 'garbage', 'deposit', 'agreement']).default('rent'),
   method: z.string().trim().min(1).default('Manual'),
   reference: z.string().trim().min(1, 'Enter a payment reference.')
 });
@@ -48,7 +48,7 @@ router.get('/payment-tenants', (req: AuthenticatedRequest, res) => {
       .map((tenant) => ({
         id: tenant.id,
         fullName: tenant.fullName,
-        amountDue: Number((Number(tenant.balance || 0) + Number(tenant.depositBalance || 0) + Number(tenant.waterBalance || 0) + Number(tenant.garbageBalance || 0)).toFixed(2))
+        amountDue: Number((Number(tenant.balance || 0) + Number(tenant.depositBalance || 0) + Number(tenant.agreementFeeBalance || 0) + Number(tenant.waterBalance || 0) + Number(tenant.garbageBalance || 0)).toFixed(2))
       }))
   });
 });
@@ -175,7 +175,7 @@ router.post('/payments/mpesa', async (req: AuthenticatedRequest, res) => {
   const parsed = z.object({
     tenantId: z.string().optional(),
     amount: positiveMoney,
-    category: z.enum(['rent', 'water', 'garbage', 'deposit']).optional(),
+    category: z.enum(['rent', 'water', 'garbage', 'deposit', 'agreement']).optional(),
     phone: z.string().min(9)
   }).safeParse(req.body);
   if (!parsed.success) {
@@ -255,8 +255,7 @@ router.post('/water-readings', (req: AuthenticatedRequest, res) => {
     month: z.string().regex(/^\d{4}-\d{2}$/, 'Use a valid billing month.'),
     currentReading: z.coerce.number().min(0),
     previousReading: z.coerce.number().min(0, 'Enter the previous meter reading.'),
-    rate: z.coerce.number().positive().optional()
-  }).safeParse(req.body);
+  }).strict().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
     return;
@@ -274,7 +273,7 @@ router.post('/water-readings', (req: AuthenticatedRequest, res) => {
   const property = context.db.properties.find((item) => item.id === tenant.propertyId);
   const unit = property?.units.find((item) => item.id === tenant.unitId);
   const previousReading = parsed.data.previousReading;
-  const rate = parsed.data.rate ?? unit?.waterRate ?? 500;
+  const rate = property?.waterRate ?? unit?.waterRate ?? 500;
   if (tenant.waterFirstBillingExempt) {
     const reading: WaterMeterReading = {
       id: createId('meter'),
@@ -365,6 +364,7 @@ router.get('/invoice-preview', (req: AuthenticatedRequest, res) => {
   const lines = [
     { category: 'rent', label: 'Rent', amount: Math.max(0, Number(tenant.balance || 0)) },
     { category: 'deposit', label: 'Deposit', amount: Math.max(0, Number(tenant.depositBalance || 0)) },
+    { category: 'agreement', label: 'Agreement fee', amount: Math.max(0, Number(tenant.agreementFeeBalance || 0)) },
     { category: 'water', label: 'Water', amount: Math.max(0, Number(tenant.waterBalance || 0)) },
     { category: 'garbage', label: 'Garbage collection', amount: Math.max(0, Number(tenant.garbageBalance || 0)) }
   ].filter((line) => line.amount > 0);
@@ -529,7 +529,7 @@ router.patch('/water-bills/:billId', (req: AuthenticatedRequest, res) => {
 router.post('/garbage-bills', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
   if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
-  const parsed = z.object({ tenantId: z.string().min(1), amount: z.coerce.number().positive().optional(), month: z.string().regex(/^\d{4}-\d{2}$/) }).safeParse(req.body);
+  const parsed = z.object({ tenantId: z.string().min(1), month: z.string().regex(/^\d{4}-\d{2}$/) }).strict().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
     return;
@@ -546,9 +546,9 @@ router.post('/garbage-bills', (req: AuthenticatedRequest, res) => {
   }
   const property = context.db.properties.find((item) => item.id === tenant.propertyId);
   const unit = property?.units.find((item) => item.id === tenant.unitId);
-  const amount = parsed.data.amount ?? Number(unit?.garbageFee || 0);
+  const amount = Number(property?.garbageFee ?? unit?.garbageFee ?? 0);
   if (amount <= 0) {
-    res.status(400).json({ message: 'Set a garbage collection fee for the unit or enter an amount.' });
+    res.status(400).json({ message: 'The landlord has not configured a garbage collection fee for this property.' });
     return;
   }
   const bill: GarbageBill = {
@@ -570,6 +570,10 @@ router.get('/payments/:paymentId/receipt', (req: AuthenticatedRequest, res) => {
   const tenant = payment ? context.db.tenants.find((item) => item.id === payment.tenantId) : undefined;
   if (!payment || !tenant || !scopedTenant(context, tenant.id)) {
     res.status(404).json({ message: 'Receipt not found.' });
+    return;
+  }
+  if (payment.status && payment.status !== 'completed') {
+    res.status(409).json({ message: 'A receipt is available after the payment is completed.' });
     return;
   }
   const property = context.db.properties.find((item) => item.id === tenant.propertyId);
