@@ -88,6 +88,25 @@ function maskEmail(value: string) {
   return `${localPart.slice(0, 1)}***@${domain}`;
 }
 
+function emailDeliveryErrorDetails(error: unknown) {
+  if (!(error instanceof Error)) return { errorType: typeof error };
+  const mailError = error as Error & {
+    code?: unknown;
+    command?: unknown;
+    responseCode?: unknown;
+    errno?: unknown;
+    syscall?: unknown;
+  };
+  return {
+    errorName: error.name,
+    ...(typeof mailError.code === 'string' ? { code: mailError.code } : {}),
+    ...(typeof mailError.command === 'string' ? { command: mailError.command } : {}),
+    ...(typeof mailError.responseCode === 'number' ? { responseCode: mailError.responseCode } : {}),
+    ...(typeof mailError.errno === 'string' || typeof mailError.errno === 'number' ? { errno: mailError.errno } : {}),
+    ...(typeof mailError.syscall === 'string' ? { syscall: mailError.syscall } : {})
+  };
+}
+
 async function issueLoginOtp(db: DatabaseShape, user: LoginMfaUser) {
   if (!user.email.trim()) {
     throw new LoginMfaError(403, 'An email address is required for sign-in verification. Contact your landlord.');
@@ -363,6 +382,11 @@ router.post('/forgot-password', async (req, res) => {
   }
   const db = readDb();
   const identity = findByIdentifier(db, parsed.data.identifier);
+  console.info('Password reset request processed.', {
+    accountFound: Boolean(identity?.user.email),
+    role: identity?.role ?? 'unknown',
+    emailConfigured: isEmailConfigured()
+  });
   if (identity?.user.email) {
     const token = crypto.randomBytes(32).toString('hex');
     identity.user.passwordResetTokenHash = hashInvitationToken(token);
@@ -374,11 +398,11 @@ router.post('/forgot-password', async (req, res) => {
         res.json({ message: `If the account exists, use this local reset link: ${delivery.url}` });
         return;
       }
-    } catch {
+    } catch (error) {
       delete identity.user.passwordResetTokenHash;
       delete identity.user.passwordResetExpiresAt;
       await writeDbAndWait(db);
-      console.error('Password reset email delivery failed.');
+      console.error('Password reset email delivery failed.', emailDeliveryErrorDetails(error));
     }
   }
   res.json({ message: 'If the account exists, a password reset link has been sent.' });
