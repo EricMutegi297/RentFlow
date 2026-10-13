@@ -1,5 +1,5 @@
 export type UserRole = 'super_admin' | 'landlord' | 'co_owner' | 'caretaker' | 'tenant'
-export type PaymentCategory = 'rent' | 'water' | 'garbage' | 'deposit'
+export type PaymentCategory = 'rent' | 'water' | 'garbage' | 'deposit' | 'agreement'
 export type HttpMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export type Access = {
@@ -17,6 +17,9 @@ export type CurrentUser = {
   propertyId?: string
   propertyIds?: string[]
   profileComplete?: boolean
+  agreementUploadDueAt?: string
+  agreementUploaded?: boolean
+  agreementUploadRequired?: boolean
 }
 
 export type PropertyUnit = {
@@ -44,6 +47,7 @@ export type Property = {
   coOwners?: CoOwner[]
   caretakerId?: string
   waterRate?: number
+  agreementFee?: number
   garbageFee?: number
   units: PropertyUnit[]
 }
@@ -65,6 +69,10 @@ export type Tenant = {
   garbageBalance: number
   depositAmount: number
   depositBalance: number
+  agreementFeeAmount?: number
+  agreementFeeBalance?: number
+  agreementUploadDueAt?: string
+  agreementDocumentId?: string
   rentDueDate: string
   leaseStart: string
   leaseEnd: string
@@ -150,6 +158,8 @@ export type TenantInvoice = {
   month: string
   lines: Array<{ category: string; description: string; amount: number }>
   total: number
+  amountPaid?: number
+  balanceDue?: number
   dueDate: string
   status: string
   createdAt: string

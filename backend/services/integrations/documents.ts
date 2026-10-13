@@ -35,6 +35,8 @@ export function sendReceiptPdf(
   row(document, 'Date', new Date(payment.createdAt).toLocaleString('en-KE'));
   row(document, 'Received from', tenant.fullName);
   row(document, 'Property', property?.name || 'Property');
+  const unit = property?.units.find((item) => item.id === tenant.unitId);
+  if (unit) row(document, 'Unit', unit.name);
   const billingMonth = new Intl.DateTimeFormat('en-US', { month: 'long' }).format(new Date(payment.createdAt));
   const paymentLabel = payment.category === 'water'
     ? `${billingMonth} Water`
@@ -42,13 +44,19 @@ export function sendReceiptPdf(
       ? `${billingMonth} Garbage collection`
       : payment.category === 'deposit'
         ? `${billingMonth} Deposit`
-        : `${billingMonth} Rent`;
+        : payment.category === 'agreement'
+          ? 'Tenancy agreement fee'
+          : `${billingMonth} Rent`;
   row(document, 'Payment type', paymentLabel);
-  row(document, 'Amount', money.format(payment.amount));
   row(document, 'Method', payment.method);
-  row(document, 'Reference', payment.reference);
-  row(document, 'Status', payment.status || 'completed');
-  document.moveDown().fontSize(10).fillColor('#667085').text(`Issued by ${landlord.name} through Nyumbara.`);
+  row(document, 'Transaction reference', payment.reference || 'Not provided');
+  row(document, 'Payment status', (payment.status || 'completed').toUpperCase());
+  const amountY = document.y + 4;
+  document.roundedRect(48, amountY, 499, 66, 6).fill('#f0fdf7');
+  document.fontSize(10).fillColor('#475467').text('AMOUNT RECEIVED', 64, amountY + 13);
+  document.fontSize(19).fillColor('#067647').text(money.format(payment.amount), 64, amountY + 30);
+  document.y = amountY + 78;
+  document.moveDown().fontSize(9).fillColor('#667085').text(`This receipt confirms payment received by ${landlord.name}. Keep it for your records.`);
   document.end();
 }
 
@@ -94,15 +102,40 @@ export function sendTenantInvoicePdf(
 ) {
   const document = startDocument(res, `${invoice.number}.pdf`, 'Tenant invoice');
   row(document, 'Invoice number', invoice.number);
+  row(document, 'Issue date', new Date(invoice.createdAt).toLocaleDateString('en-KE'));
   row(document, 'Billing month', invoice.month);
   row(document, 'Due date', new Date(invoice.dueDate).toLocaleDateString('en-KE'));
-  row(document, 'Tenant', tenant.fullName);
+  row(document, 'Billed to', tenant.fullName);
   row(document, 'Property', property?.name || 'Property');
-  document.moveDown().fontSize(12).fillColor('#172033').text('Charges');
+  const unit = property?.units.find((item) => item.id === invoice.unitId);
+  if (unit) row(document, 'Unit', unit.name);
+  row(document, 'Invoice status', invoice.status.replace('-', ' ').toUpperCase());
+
+  document.moveDown().fontSize(12).fillColor('#172033').text('CHARGES');
   document.moveDown(0.5);
-  invoice.lines.forEach((line) => row(document, line.description, money.format(line.amount)));
-  document.moveDown().strokeColor('#d7dde5').moveTo(48, document.y).lineTo(547, document.y).stroke();
-  document.moveDown().fontSize(13).fillColor('#172033').text(`Total: ${money.format(invoice.total)}`);
-  document.moveDown().fontSize(10).fillColor('#667085').text(`Issued by ${landlord.name} through Nyumbara.`);
+  const tableTop = document.y;
+  document.rect(48, tableTop, 499, 24).fill('#f2f4f7');
+  document.fontSize(9).fillColor('#475467').text('DESCRIPTION', 60, tableTop + 7);
+  document.text('AMOUNT (KES)', 420, tableTop + 7, { width: 115, align: 'right' });
+  document.y = tableTop + 31;
+  invoice.lines.forEach((line, index) => {
+    const y = document.y;
+    if (index > 0) document.strokeColor('#eaecf0').moveTo(48, y - 5).lineTo(547, y - 5).stroke();
+    document.fontSize(10).fillColor('#344054').text(line.description, 60, y, { width: 330 });
+    document.fontSize(10).fillColor('#172033').text(money.format(line.amount), 410, y, { width: 125, align: 'right' });
+    document.y = y + 25;
+  });
+  document.moveDown(0.4).strokeColor('#d7dde5').moveTo(48, document.y).lineTo(547, document.y).stroke();
+  document.moveDown(0.6);
+  const paid = Math.max(0, Number(invoice.amountPaid || 0));
+  const balance = Math.max(0, Number(invoice.balanceDue ?? invoice.total - paid));
+  row(document, 'Invoice total', money.format(invoice.total));
+  row(document, 'Payments received', money.format(paid));
+  const balanceY = document.y;
+  document.roundedRect(48, balanceY, 499, 48, 6).fill(balance > 0 ? '#fffaeb' : '#f0fdf7');
+  document.fontSize(10).fillColor('#475467').text('BALANCE DUE', 64, balanceY + 8);
+  document.fontSize(15).fillColor(balance > 0 ? '#b54708' : '#067647').text(money.format(balance), 64, balanceY + 22);
+  document.y = balanceY + 61;
+  document.moveDown().fontSize(9).fillColor('#667085').text(`Issued by ${landlord.name} through Nyumbara. Please quote invoice ${invoice.number} when making payment.`);
   document.end();
 }

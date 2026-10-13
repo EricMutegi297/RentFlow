@@ -35,6 +35,39 @@ test('rent payment reduces only the rent balance', () => {
   assert.equal(db.ledgerEntries?.[0].credit, 5000);
 });
 
+test('agreement fees are included in invoices and agreement payments reduce their balance', () => {
+  const db = database();
+  db.tenants[0].agreementFeeBalance = 2500;
+  db.ledgerEntries = [{
+    id: 'agreement-charge',
+    landlordId: 'landlord_1',
+    tenantId: 'tenant_1',
+    type: 'charge',
+    category: 'agreement',
+    description: 'One-time tenancy agreement fee',
+    debit: 2500,
+    credit: 0,
+    occurredAt: '2026-10-01T00:00:00.000Z',
+    createdAt: '2026-10-01T00:00:00.000Z'
+  }];
+  const invoice = createTenantInvoice(db, {
+    landlordId: 'landlord_1',
+    tenantId: 'tenant_1',
+    month: '2026-10',
+    dueDate: '2026-10-05'
+  });
+
+  assert.equal(invoice.total, 24500);
+  assert.equal(invoice.lines.find((line) => line.category === 'agreement')?.amount, 2500);
+  assert.equal(db.ledgerEntries.filter((entry) => entry.category === 'agreement').length, 1);
+
+  createCompletedPayment(db, {
+    landlordId: 'landlord_1', tenantId: 'tenant_1', amount: 1000, category: 'agreement',
+    method: 'Cash', reference: 'CASH-AGREEMENT', provider: 'manual', updatedByRole: 'landlord', updatedByName: 'Owner'
+  });
+  assert.equal(db.tenants[0].agreementFeeBalance, 1500);
+});
+
 test('tenant invoices total monthly charges and add ledger debits', () => {
   const db = database();
   const invoice = createTenantInvoice(db, {

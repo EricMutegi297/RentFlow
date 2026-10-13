@@ -113,6 +113,20 @@ export function sanitizeTenant(tenant: Tenant) {
   return { ...safeTenant, documents: sanitizeDocuments(tenant.documents) };
 }
 
+export function tenantHasCurrentAgreement(tenant: Tenant) {
+  if (tenant.agreementDocumentId) {
+    return Boolean(tenant.documents?.some((document) =>
+      document.id === tenant.agreementDocumentId && document.category === 'tenant-lease'
+    ));
+  }
+  return Boolean(tenant.leaseDocumentUrl);
+}
+
+export function tenantAgreementUploadIsRequired(tenant: Tenant, now = Date.now()) {
+  const dueAt = tenant.agreementUploadDueAt ? new Date(tenant.agreementUploadDueAt).getTime() : Number.NaN;
+  return Number.isFinite(dueAt) && now >= dueAt && !tenantHasCurrentAgreement(tenant);
+}
+
 function sanitizeDocuments(documents?: DocumentAsset[]) {
   return documents?.map(({ storageKey: _storageKey, storageProvider: _storageProvider, ...document }) => document);
 }
@@ -370,7 +384,14 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
   const currentMonth = new Date().toISOString().slice(0, 7);
 
   return {
-    currentUser: actor,
+    currentUser: actor.role === 'tenant' && tenantScope
+      ? {
+        ...actor,
+        agreementUploadDueAt: tenantScope.agreementUploadDueAt,
+        agreementUploaded: tenantHasCurrentAgreement(tenantScope),
+        agreementUploadRequired: tenantAgreementUploadIsRequired(tenantScope)
+      }
+      : actor,
     landlord: sanitizeLandlord(landlord),
     access,
     summary: {

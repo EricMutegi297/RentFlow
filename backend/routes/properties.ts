@@ -22,6 +22,9 @@ const router = Router({ mergeParams: true });
 export const propertySchema = z.object({
   name: nonEmpty,
   location: nonEmpty,
+  waterRate: optionalMoney.default(500),
+  agreementFee: optionalMoney.default(0),
+  garbageFee: optionalMoney.default(0),
   units: z.union([z.string(), z.array(z.string())]).optional(),
   unitsCount: z.coerce.number().int().min(1, 'Enter at least one unit.').optional(),
   unitCount: z.coerce.number().int().min(1, 'Enter at least one unit.').optional()
@@ -38,16 +41,12 @@ export const propertySchema = z.object({
 });
 const unitSchema = z.object({
   name: nonEmpty,
-  monthlyRent: optionalMoney.default(0),
-  waterRate: optionalMoney.default(500),
-  garbageFee: optionalMoney.default(0)
+  monthlyRent: optionalMoney.default(0)
 });
 const bulkUnitChargeSchema = z.object({
   unitIds: z.array(z.string().min(1)).min(1, 'Select at least one unit.'),
-  monthlyRent: optionalMoney,
-  waterRate: optionalMoney,
-  garbageFee: optionalMoney
-}).refine((value) => value.monthlyRent !== undefined || value.waterRate !== undefined || value.garbageFee !== undefined, 'Provide at least one charge to update.');
+  monthlyRent: optionalMoney
+}).refine((value) => value.monthlyRent !== undefined, 'Provide a monthly rent to update.');
 
 router.post('/properties', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
@@ -64,8 +63,9 @@ router.post('/properties', (req: AuthenticatedRequest, res) => {
     name: parsed.data.name,
     location: parsed.data.location,
     coOwnerIds: [],
-    waterRate: 500,
-    garbageFee: 0,
+    waterRate: parsed.data.waterRate,
+    agreementFee: parsed.data.agreementFee,
+    garbageFee: parsed.data.garbageFee,
     createdAt: new Date().toISOString(),
     units: parsed.data.unitsCount
       ? Array.from({ length: parsed.data.unitsCount }, (_, index) => ({
@@ -73,10 +73,14 @@ router.post('/properties', (req: AuthenticatedRequest, res) => {
         name: `Unit ${index + 1}`,
         occupied: false,
         monthlyRent: 0,
-        waterRate: 500,
-        garbageFee: 0
+        waterRate: parsed.data.waterRate,
+        garbageFee: parsed.data.garbageFee
       }))
-      : parseUnitsInput(parsed.data.units)
+      : parseUnitsInput(parsed.data.units).map((unit) => ({
+        ...unit,
+        waterRate: parsed.data.waterRate,
+        garbageFee: parsed.data.garbageFee
+      }))
   };
   context.db.properties.push(property);
   recordAudit(context.db, context.actor, 'created', 'property', property.id, property.name);
@@ -87,7 +91,13 @@ router.put('/properties/:propertyId', (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
   if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner'])) return;
   if (!requirePropertyAccess(context, res, String(req.params.propertyId))) return;
-  const parsed = z.object({ name: nonEmpty, location: nonEmpty }).safeParse(req.body);
+  const parsed = z.object({
+    name: nonEmpty,
+    location: nonEmpty,
+    waterRate: optionalMoney,
+    agreementFee: optionalMoney,
+    garbageFee: optionalMoney
+  }).strict().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
     return;
@@ -99,6 +109,13 @@ router.put('/properties/:propertyId', (req: AuthenticatedRequest, res) => {
   }
   property.name = parsed.data.name;
   property.location = parsed.data.location;
+  if (parsed.data.waterRate !== undefined) property.waterRate = parsed.data.waterRate;
+  if (parsed.data.agreementFee !== undefined) property.agreementFee = parsed.data.agreementFee;
+  if (parsed.data.garbageFee !== undefined) property.garbageFee = parsed.data.garbageFee;
+  property.units.forEach((unit) => {
+    if (parsed.data.waterRate !== undefined) unit.waterRate = parsed.data.waterRate;
+    if (parsed.data.garbageFee !== undefined) unit.garbageFee = parsed.data.garbageFee;
+  });
   recordAudit(context.db, context.actor, 'updated', 'property', property.id, property.name);
   sendWorkspace(res, context, 'Property updated successfully.');
 });
@@ -244,7 +261,14 @@ router.post('/properties/:propertyId/units', (req: AuthenticatedRequest, res) =>
     res.status(409).json({ message: 'A unit with that name already exists at this property.' });
     return;
   }
-  const unit = { id: createId('unit'), name: parsed.data.name, occupied: false, monthlyRent: parsed.data.monthlyRent, waterRate: property.waterRate ?? parsed.data.waterRate, garbageFee: property.garbageFee ?? parsed.data.garbageFee };
+  const unit = {
+    id: createId('unit'),
+    name: parsed.data.name,
+    occupied: false,
+    monthlyRent: parsed.data.monthlyRent,
+    waterRate: property.waterRate ?? 500,
+    garbageFee: property.garbageFee ?? 0
+  };
   property.units.push(unit);
   recordAudit(context.db, context.actor, 'created', 'unit', unit.id, `${property.name} / ${unit.name}`);
   sendWorkspace(res, context, 'Unit added successfully.', 201);
@@ -270,20 +294,15 @@ router.patch('/properties/:propertyId/units/bulk-charges', (req: AuthenticatedRe
     res.status(404).json({ message: 'One or more selected units were not found.' });
     return;
   }
-  if (parsed.data.waterRate !== undefined) property.waterRate = parsed.data.waterRate;
-  if (parsed.data.garbageFee !== undefined) property.garbageFee = parsed.data.garbageFee;
-  const unitsToUpdate = parsed.data.waterRate !== undefined || parsed.data.garbageFee !== undefined ? property.units : selectedUnits;
-  unitsToUpdate.forEach((unit) => {
+  selectedUnits.forEach((unit) => {
     if (parsed.data.monthlyRent !== undefined) unit.monthlyRent = parsed.data.monthlyRent;
-    if (parsed.data.waterRate !== undefined) unit.waterRate = parsed.data.waterRate;
-    if (parsed.data.garbageFee !== undefined) unit.garbageFee = parsed.data.garbageFee;
     const tenant = context.db.tenants.find((item) => item.unitId === unit.id && item.status !== 'vacated');
     if (tenant && parsed.data.monthlyRent !== undefined) {
       tenant.monthlyRent = parsed.data.monthlyRent;
     }
   });
-  recordAudit(context.db, context.actor, 'bulk-updated', 'unit-charges', property.id, `${unitsToUpdate.length} units; water and garbage are apartment-wide`);
-  sendWorkspace(res, context, `Charges updated for ${unitsToUpdate.length} units.`);
+  recordAudit(context.db, context.actor, 'bulk-updated', 'unit-rent', property.id, `${selectedUnits.length} units`);
+  sendWorkspace(res, context, `Rent updated for ${selectedUnits.length} units.`);
 });
 
 router.put('/properties/:propertyId/units/:unitId', (req: AuthenticatedRequest, res) => {
@@ -307,14 +326,8 @@ router.put('/properties/:propertyId/units/:unitId', (req: AuthenticatedRequest, 
   if (context.actor.role === 'landlord' || context.actor.role === 'co_owner') {
     const landlordUnit = unitSchema.parse(req.body);
     unit.monthlyRent = landlordUnit.monthlyRent;
-    const waterRate = landlordUnit.waterRate ?? 500;
-    const garbageFee = landlordUnit.garbageFee ?? 0;
-    unit.waterRate = property.waterRate = waterRate;
-    unit.garbageFee = property.garbageFee = garbageFee;
-    property.units.forEach((item) => {
-      item.waterRate = waterRate;
-      item.garbageFee = garbageFee;
-    });
+    unit.waterRate = property.waterRate ?? 500;
+    unit.garbageFee = property.garbageFee ?? 0;
   }
   const tenant = context.db.tenants.find((item) => item.unitId === unit.id && item.status !== 'vacated');
   if (tenant) tenant.monthlyRent = unit.monthlyRent;

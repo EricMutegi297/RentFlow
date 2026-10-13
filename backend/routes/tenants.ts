@@ -104,6 +104,9 @@ router.post('/tenants', async (req: AuthenticatedRequest, res) => {
     garbageBalance: 0,
     depositAmount: parsed.data.depositAmount,
     depositBalance: parsed.data.depositAmount,
+    agreementFeeAmount: Number(property.agreementFee || 0),
+    agreementFeeBalance: Number(property.agreementFee || 0),
+    agreementUploadDueAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
     status: 'active',
     accountActive: true,
     profileComplete: false,
@@ -117,6 +120,22 @@ router.post('/tenants', async (req: AuthenticatedRequest, res) => {
   unit.tenantId = tenant.id;
   unit.monthlyRent = tenant.monthlyRent;
   context.db.tenants.push(tenant);
+  if (tenant.agreementFeeBalance) {
+    context.db.ledgerEntries ||= [];
+    const now = new Date().toISOString();
+    context.db.ledgerEntries.push({
+      id: createId('ledger'),
+      landlordId: context.landlord.id,
+      tenantId: tenant.id,
+      type: 'charge',
+      category: 'agreement',
+      description: 'One-time tenancy agreement fee',
+      debit: tenant.agreementFeeBalance,
+      credit: 0,
+      occurredAt: now,
+      createdAt: now
+    });
+  }
   recordAudit(context.db, context.actor, 'created', 'tenant', tenant.id, `${tenant.fullName} / ${property.name} ${unit.name}`);
   const delivery = await sendTenantInvitation({ email: tenant.email, name: tenant.fullName, token: invitationToken });
   sendWorkspace(res, context, delivery.delivered ? 'Tenant registered. A password setup link was sent by email.' : `Tenant registered. Use this local setup link: ${delivery.url}`, 201);
@@ -184,6 +203,27 @@ router.post('/tenants/:tenantId/transfer', (req: AuthenticatedRequest, res) => {
   tenant.propertyId = destination.property.id;
   tenant.unitId = destination.unit.id;
   tenant.monthlyRent = destination.unit.monthlyRent;
+  tenant.agreementFeeAmount = Number(destination.property.agreementFee || 0);
+  tenant.agreementFeeBalance = Number(tenant.agreementFeeBalance || 0) + tenant.agreementFeeAmount;
+  tenant.agreementUploadDueAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  tenant.agreementDocumentId = undefined;
+  tenant.leaseDocumentUrl = undefined;
+  if (tenant.agreementFeeAmount > 0) {
+    context.db.ledgerEntries ||= [];
+    const now = new Date().toISOString();
+    context.db.ledgerEntries.push({
+      id: createId('ledger'),
+      landlordId: context.landlord.id,
+      tenantId: tenant.id,
+      type: 'charge',
+      category: 'agreement',
+      description: 'One-time tenancy agreement fee',
+      debit: tenant.agreementFeeAmount,
+      credit: 0,
+      occurredAt: now,
+      createdAt: now
+    });
+  }
   recordAudit(context.db, context.actor, 'transferred', 'tenant', tenant.id, `${tenant.fullName} to ${destination.property.name} / ${destination.unit.name}`);
   sendWorkspace(res, context, 'Tenant transferred successfully. Access is now limited to the new property.');
 });
@@ -245,6 +285,27 @@ router.put('/tenants/:tenantId', async (req: AuthenticatedRequest, res) => {
     }
     unit.occupied = true;
     unit.tenantId = tenant.id;
+    tenant.agreementFeeAmount = Number(property.agreementFee || 0);
+    tenant.agreementFeeBalance = Number(tenant.agreementFeeBalance || 0) + tenant.agreementFeeAmount;
+    tenant.agreementUploadDueAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    tenant.agreementDocumentId = undefined;
+    tenant.leaseDocumentUrl = undefined;
+    if (tenant.agreementFeeAmount > 0) {
+      context.db.ledgerEntries ||= [];
+      const now = new Date().toISOString();
+      context.db.ledgerEntries.push({
+        id: createId('ledger'),
+        landlordId: context.landlord.id,
+        tenantId: tenant.id,
+        type: 'charge',
+        category: 'agreement',
+        description: 'One-time tenancy agreement fee',
+        debit: tenant.agreementFeeAmount,
+        credit: 0,
+        occurredAt: now,
+        createdAt: now
+      });
+    }
   }
   if (tenant.email.toLowerCase() !== parsed.data.email.toLowerCase() || Boolean(parsed.data.password)) clearLoginOtpChallenge(tenant);
   const previousDeposit = Number(tenant.depositAmount || 0);

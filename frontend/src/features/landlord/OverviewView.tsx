@@ -13,6 +13,7 @@ export function OverviewView({ workspace, onAction, onNavigate }: { workspace: W
   const operationalActivity = workspace.auditLogs.filter((event) => event.action !== 'signed-in')
   const vacantUnits = Math.max(0, workspace.summary.units - workspace.summary.occupiedUnits)
   const activeTenants = workspace.tenants.filter((tenant) => tenant.status !== 'vacated')
+  const agreementOutstanding = activeTenants.reduce((sum, tenant) => sum + Number(tenant.agreementFeeBalance || 0), 0)
   const expectedMonthlyRent = activeTenants.reduce((sum, tenant) => sum + Number(tenant.monthlyRent || 0), 0)
   const currentMonth = new Date().toISOString().slice(0, 7)
   const previousMonthDate = new Date()
@@ -26,11 +27,11 @@ export function OverviewView({ workspace, onAction, onNavigate }: { workspace: W
     return days >= 0 && days <= 30
   }).length
   const urgentIssues = workspace.maintenanceIssues.filter((issue) => issue.priority === 'urgent' || issue.priority === 'high').length
-  const pendingPayments = activeTenants.filter((tenant) => (tenant.balance + tenant.waterBalance + tenant.garbageBalance + tenant.depositBalance) > 0).length
+  const pendingPayments = activeTenants.filter((tenant) => (tenant.balance + tenant.waterBalance + tenant.garbageBalance + tenant.depositBalance + Number(tenant.agreementFeeBalance || 0)) > 0).length
   const expenses = workspace.summary.waterOutstanding + workspace.summary.garbageOutstanding + (workspace.summary.openMaintenance * 1200)
   const netIncome = currentCollection - expenses
   const collectionRate = expectedMonthlyRent > 0 ? Math.round((currentCollection / expectedMonthlyRent) * 100) : 0
-  const outstanding = Math.max(expectedMonthlyRent - currentCollection, 0) + workspace.summary.waterOutstanding + workspace.summary.garbageOutstanding
+  const outstanding = Math.max(expectedMonthlyRent - currentCollection, 0) + workspace.summary.waterOutstanding + workspace.summary.garbageOutstanding + agreementOutstanding
   const occupancyTrend = Array.from({ length: 6 }, (_, index) => {
     const date = new Date()
     date.setMonth(date.getMonth() - (5 - index))

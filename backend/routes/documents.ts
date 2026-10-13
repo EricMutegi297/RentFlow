@@ -223,6 +223,7 @@ function uploadDocument(category: DocumentCategory) {
       const tenant = context.db.tenants.find((item) => item.id === entityId)!;
       tenant.documents ||= [];
       tenant.documents.push(asset);
+      if (category === 'tenant-lease') tenant.agreementDocumentId = asset.id;
     } else if (rule.entityType === 'property') {
       const property = context.db.properties.find((item) => item.id === entityId)!;
       property.documents ||= [];
