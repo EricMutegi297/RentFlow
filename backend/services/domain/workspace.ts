@@ -459,8 +459,8 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
       subscriptionPayment: {
         accountNumber: landlord.username || landlord.id,
         ...platformMpesaPaymentInfo(),
-        lastMonthSales: completedPayments
-          .filter((payment) => payment.createdAt.startsWith(previousMonth))
+        lastMonthRentCollected: completedPayments
+          .filter((payment) => payment.category === 'rent' && payment.createdAt.startsWith(previousMonth))
           .reduce((sum, payment) => sum + payment.amount, 0)
       }
     } : {})

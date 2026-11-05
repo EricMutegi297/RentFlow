@@ -255,7 +255,7 @@ export type Workspace = {
   }>
   plans: Array<{ id: 'monthly' | 'quarterly' | 'yearly'; label: string; amount: number; durationDays: number }>
   paymentProvider: { mode: string; configured: boolean; currency: string }
-  subscriptionPayment?: { accountNumber: string; shortcode: string; environment: 'sandbox' | 'production'; stkPushAvailable: boolean; lastMonthSales: number }
+  subscriptionPayment?: { accountNumber: string; shortcode: string; environment: 'sandbox' | 'production'; stkPushAvailable: boolean; lastMonthRentCollected: number }
 }
 
 export type PlatformWorkspace = {

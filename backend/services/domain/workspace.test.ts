@@ -217,3 +217,36 @@ test('expired workspaces hide operational data but provide renewal to owners and
   assert.equal(coOwnerWorkspace.subscriptionPayment?.accountNumber, 'owner_account');
   assert.equal(tenantWorkspace.subscriptionPayment, undefined);
 });
+
+test('subscription renewal metadata totals completed rent collected last month only', () => {
+  const db = database();
+  const previousMonthDate = new Date();
+  previousMonthDate.setMonth(previousMonthDate.getMonth() - 1);
+  const previousMonth = previousMonthDate.toISOString().slice(0, 7);
+  const createdAt = `${previousMonth}-15T12:00:00.000Z`;
+  const payment = (id: string, category: 'rent' | 'water' | 'deposit', amount: number, status?: 'pending' | 'completed') => ({
+    id,
+    landlordId: landlord.id,
+    tenantId: 'tenant_shared',
+    amount,
+    method: 'M-Pesa',
+    reference: id,
+    receiptNumber: id,
+    category,
+    status,
+    updatedByRole: 'landlord' as const,
+    updatedByName: landlord.name,
+    createdAt
+  });
+  db.payments.push(
+    payment('rent-completed', 'rent', 1200),
+    payment('rent-completed-explicit', 'rent', 800, 'completed'),
+    payment('rent-pending', 'rent', 500, 'pending'),
+    payment('water-completed', 'water', 300, 'completed'),
+    payment('deposit-completed', 'deposit', 400, 'completed')
+  );
+
+  const workspace = buildWorkspace(db, landlord, actor);
+
+  assert.equal(workspace.subscriptionPayment?.lastMonthRentCollected, 2000);
+});
