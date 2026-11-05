@@ -149,6 +149,13 @@ test('expired workspace actors can only access subscription renewal, not other r
   assert.equal(canAccessLockedWorkspace(context, 'POST', '/landlords/landlord%2Fone/subscribe'), true);
   assert.equal(canAccessLockedWorkspace(context, 'GET', '/landlords/landlord%2Fone/subscribe'), false);
   assert.equal(canAccessLockedWorkspace(context, 'POST', '/landlords/landlord%2Fone/properties'), false);
+
+  const inconsistentAccessContext = {
+    ...context,
+    access: { ...context.access, locked: false }
+  };
+  assert.equal(canAccessLockedWorkspace(inconsistentAccessContext, 'GET', '/landlords/landlord%2Fone/workspace'), false);
+  assert.equal(canAccessLockedWorkspace(inconsistentAccessContext, 'POST', '/landlords/landlord%2Fone/subscribe'), true);
 });
 
 test('expired tenant workspace cannot initiate subscription renewal', () => {
