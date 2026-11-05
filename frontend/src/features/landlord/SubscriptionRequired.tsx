@@ -54,8 +54,8 @@ export function SubscriptionRequired({
               <strong>{currency.format(plan.amount)}</strong>
             </div>
             <div className="subscription-fact">
-              <span>{previousMonthLabel} sales</span>
-              <strong>{currency.format(workspace.subscriptionPayment.lastMonthSales)}</strong>
+              <span>{previousMonthLabel} rent collected</span>
+              <strong>{currency.format(workspace.subscriptionPayment.lastMonthRentCollected)}</strong>
             </div>
           </div>
         )}
