@@ -2,7 +2,7 @@ import { NextFunction, Request, Response, Router } from 'express';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { sendCurrentWorkspace } from '../controllers/workspace';
 import { readDb } from '../models/store';
-import { tenantAgreementUploadIsRequired } from '../services/domain/workspace';
+import { canAccessLockedWorkspace, getWorkspaceContext, tenantAgreementUploadIsRequired } from '../services/domain/workspace';
 import authRoutes from './auth';
 import caretakerRoutes from './caretakers';
 import documentRoutes from './documents';
@@ -54,6 +54,19 @@ router.get('/roadmap', (_req, res) => {
 router.use('/auth', authRoutes);
 router.use('/mpesa', mpesaRoutes);
 router.use(requireAuth);
+router.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  if (req.auth?.role === 'super_admin') {
+    next();
+    return;
+  }
+  const context = getWorkspaceContext(req, res);
+  if (!context) return;
+  if (canAccessLockedWorkspace(context, req.method, req.path)) {
+    next();
+    return;
+  }
+  res.status(403).json({ message: context.access.prompt, access: context.access });
+});
 router.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   if (req.auth?.role !== 'tenant') {
     next();

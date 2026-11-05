@@ -11,7 +11,7 @@ const router = Router({ mergeParams: true });
 
 router.post('/subscribe', async (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
-  if (!context || !requireRole(context, res, ['landlord'])) return;
+  if (!context || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const parsed = z.object({
     plan: z.enum(['monthly', 'quarterly', 'yearly']),
     phone: z.string().min(9, 'Enter the M-Pesa phone number.')
