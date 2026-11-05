@@ -257,13 +257,17 @@ export function requireRole(context: WorkspaceContext, res: Response, roles: Use
 }
 
 export function ensureUnlocked(context: WorkspaceContext, res: Response) {
-  if (!context.access.locked) return true;
+  if (!isWorkspaceLocked(context.access)) return true;
   res.status(403).json({ message: context.access.prompt, access: context.access });
   return false;
 }
 
+export function isWorkspaceLocked(access: WorkspaceContext['access']) {
+  return access.locked || access.status === 'expired';
+}
+
 export function canAccessLockedWorkspace(context: WorkspaceContext, method: string, path: string) {
-  if (!context.access.locked) return true;
+  if (!isWorkspaceLocked(context.access)) return true;
   return method === 'POST'
     && path === `/landlords/${encodeURIComponent(context.landlord.id)}/subscribe`
     && ['landlord', 'co_owner', 'caretaker'].includes(context.actor.role);
@@ -462,7 +466,7 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
     } : {})
   };
 
-  if (!access.locked) return workspace;
+  if (!isWorkspaceLocked(access)) return workspace;
 
   return {
     ...workspace,
