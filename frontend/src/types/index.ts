@@ -198,7 +198,7 @@ export type Notice = {
 
 export type Workspace = {
   currentUser: CurrentUser
-  landlord: { id: string; name: string; email: string; plan: string; access: Access; subscriptionEndsAt?: string; mpesa?: { configured: boolean; enabled: boolean; shortcode?: string; environment?: string }; cardPayments?: { configured: boolean; enabled: boolean; environment?: string } }
+  landlord: { id: string; name: string; email: string; username?: string; plan: string; access: Access; trialEndsAt?: string; subscriptionEndsAt?: string; mpesa?: { configured: boolean; enabled: boolean; shortcode?: string; environment?: string }; cardPayments?: { configured: boolean; enabled: boolean; environment?: string } }
   paymentMethods: { mpesa: boolean; card: boolean }
   access: Access
   summary: {
@@ -255,6 +255,7 @@ export type Workspace = {
   }>
   plans: Array<{ id: 'monthly' | 'quarterly' | 'yearly'; label: string; amount: number; durationDays: number }>
   paymentProvider: { mode: string; configured: boolean; currency: string }
+  subscriptionPayment?: { accountNumber: string; shortcode: string; environment: 'sandbox' | 'production'; stkPushAvailable: boolean; lastMonthSales: number }
 }
 
 export type PlatformWorkspace = {

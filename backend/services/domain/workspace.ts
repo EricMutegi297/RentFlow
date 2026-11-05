@@ -15,6 +15,7 @@ import {
 } from '../../models/store';
 import { AuthClaims, AuthenticatedRequest } from '../../middleware/security';
 import { getAccessMeta } from '../../utils/trial';
+import { platformMpesaPaymentInfo } from '../integrations/mpesa';
 
 export type WorkspaceRole = Exclude<UserRole, 'super_admin'>;
 export type Actor = {
@@ -261,6 +262,13 @@ export function ensureUnlocked(context: WorkspaceContext, res: Response) {
   return false;
 }
 
+export function canAccessLockedWorkspace(context: WorkspaceContext, method: string, path: string) {
+  if (!context.access.locked) return true;
+  return method === 'POST'
+    && path === `/landlords/${encodeURIComponent(context.landlord.id)}/subscribe`
+    && ['landlord', 'co_owner', 'caretaker'].includes(context.actor.role);
+}
+
 export function canManageProperty(actor: Actor, propertyId: string) {
   return actor.role === 'landlord'
     || ((actor.role === 'caretaker' || actor.role === 'co_owner') && actor.propertyIds?.includes(propertyId));
@@ -386,8 +394,11 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
   const totalUnits = properties.reduce((sum, property) => sum + property.units.length, 0);
   const occupiedUnits = properties.reduce((sum, property) => sum + property.units.filter((unit) => unit.occupied).length, 0);
   const currentMonth = new Date().toISOString().slice(0, 7);
+  const previousMonthDate = new Date();
+  previousMonthDate.setMonth(previousMonthDate.getMonth() - 1);
+  const previousMonth = previousMonthDate.toISOString().slice(0, 7);
 
-  return {
+  const workspace = {
     currentUser: actor.role === 'tenant' && tenantScope
       ? {
         ...actor,
@@ -439,7 +450,50 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
       mode: process.env.MPESA_MODE || 'simulation',
       configured: Boolean(process.env.MPESA_CONSUMER_KEY && process.env.MPESA_CONSUMER_SECRET && process.env.MPESA_PASSKEY),
       currency: 'KES'
-    }
+    },
+    ...(['landlord', 'co_owner', 'caretaker'].includes(actor.role) ? {
+      subscriptionPayment: {
+        accountNumber: landlord.username || landlord.id,
+        ...platformMpesaPaymentInfo(),
+        lastMonthSales: completedPayments
+          .filter((payment) => payment.createdAt.startsWith(previousMonth))
+          .reduce((sum, payment) => sum + payment.amount, 0)
+      }
+    } : {})
+  };
+
+  if (!access.locked) return workspace;
+
+  return {
+    ...workspace,
+    summary: {
+      properties: 0,
+      units: 0,
+      occupiedUnits: 0,
+      occupancyRate: 0,
+      tenants: 0,
+      caretakers: 0,
+      totalIncome: 0,
+      monthlyCollection: 0,
+      arrears: 0,
+      waterOutstanding: 0,
+      garbageOutstanding: 0,
+      openMaintenance: 0,
+      depositsHeld: 0
+    },
+    properties: [],
+    tenants: [],
+    caretakers: [],
+    payments: [],
+    ledgerEntries: [],
+    tenantInvoices: [],
+    waterBills: [],
+    garbageBills: [],
+    waterMeterReadings: [],
+    maintenanceIssues: [],
+    notices: [],
+    auditLogs: [],
+    subscriptionPayments: []
   };
 }
 

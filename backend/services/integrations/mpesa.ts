@@ -36,6 +36,15 @@ export function platformMpesaConfig(): MpesaLandlordConfig | undefined {
   };
 }
 
+export function platformMpesaPaymentInfo() {
+  const config = platformMpesaConfig();
+  return {
+    shortcode: config?.shortcode || '',
+    environment: config?.environment || 'sandbox',
+    stkPushAvailable: Boolean(config)
+  };
+}
+
 export type StkPushResult = {
   simulated: boolean;
   merchantRequestId: string;

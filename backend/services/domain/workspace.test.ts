@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseShape, Landlord } from '../../models/store';
-import { Actor, buildWorkspace, canManageProperty } from './workspace';
+import { Actor, buildWorkspace, canAccessLockedWorkspace, canManageProperty } from './workspace';
 
 const landlord: Landlord = {
   id: 'landlord_1',
@@ -136,4 +136,77 @@ test('co-owner workspace excludes properties outside the co-ownership assignment
   assert.equal('password' in (workspace.properties[0].coOwners?.[0] || {}), false);
   assert.equal('loginOtpHash' in workspace.landlord, false);
   assert.equal('loginOtpHash' in (workspace.properties[0].coOwners?.[0] || {}), false);
+});
+
+test('expired workspace actors can only access subscription renewal, not other routes', () => {
+  const context = {
+    db: database(),
+    landlord: { ...landlord, id: 'landlord/one' },
+    actor,
+    access: { status: 'expired' as const, locked: true, daysLeft: 0, prompt: 'Subscription expired.' }
+  };
+
+  assert.equal(canAccessLockedWorkspace(context, 'POST', '/landlords/landlord%2Fone/subscribe'), true);
+  assert.equal(canAccessLockedWorkspace(context, 'GET', '/landlords/landlord%2Fone/subscribe'), false);
+  assert.equal(canAccessLockedWorkspace(context, 'POST', '/landlords/landlord%2Fone/properties'), false);
+});
+
+test('expired tenant workspace cannot initiate subscription renewal', () => {
+  const context = {
+    db: database(),
+    landlord,
+    actor: { ...actor, id: 'tenant_1', role: 'tenant' as const },
+    access: { status: 'expired' as const, locked: true, daysLeft: 0, prompt: 'Subscription expired.' }
+  };
+
+  assert.equal(canAccessLockedWorkspace(context, 'POST', '/landlords/landlord_1/subscribe'), false);
+});
+
+test('expired workspaces hide operational data but provide renewal to owners and managers', () => {
+  const db = database();
+  const expiredLandlord = {
+    ...landlord,
+    username: 'owner_account',
+    trialEndsAt: '2020-01-01T00:00:00.000Z',
+    subscriptionEndsAt: '2020-01-01T00:00:00.000Z',
+    subscriptionStatus: 'expired' as const
+  };
+  const landlordActor: Actor = {
+    id: expiredLandlord.id,
+    name: expiredLandlord.name,
+    role: 'landlord',
+    landlordId: expiredLandlord.id
+  };
+  const caretakerActor: Actor = {
+    id: 'caretaker_shared',
+    name: 'Shared Caretaker',
+    role: 'caretaker',
+    landlordId: landlord.id,
+    propertyId: 'property_shared',
+    propertyIds: ['property_shared']
+  };
+  const tenantActor: Actor = {
+    id: 'tenant_shared',
+    name: 'Tenant',
+    role: 'tenant',
+    landlordId: landlord.id,
+    propertyId: 'property_shared',
+    propertyIds: ['property_shared']
+  };
+  const landlordWorkspace = buildWorkspace(db, expiredLandlord, landlordActor);
+  const caretakerWorkspace = buildWorkspace(db, expiredLandlord, caretakerActor);
+  const coOwnerWorkspace = buildWorkspace(db, expiredLandlord, actor);
+  const tenantWorkspace = buildWorkspace(db, expiredLandlord, tenantActor);
+
+  for (const workspace of [landlordWorkspace, caretakerWorkspace, coOwnerWorkspace, tenantWorkspace]) {
+    assert.equal(workspace.access.locked, true);
+    assert.deepEqual(workspace.properties, []);
+    assert.deepEqual(workspace.tenants, []);
+    assert.deepEqual(workspace.payments, []);
+    assert.equal(workspace.summary.properties, 0);
+  }
+  assert.equal(landlordWorkspace.subscriptionPayment?.accountNumber, 'owner_account');
+  assert.equal(caretakerWorkspace.subscriptionPayment?.accountNumber, 'owner_account');
+  assert.equal(coOwnerWorkspace.subscriptionPayment?.accountNumber, 'owner_account');
+  assert.equal(tenantWorkspace.subscriptionPayment, undefined);
 });
