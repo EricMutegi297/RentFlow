@@ -77,6 +77,7 @@ const mpesaConfigSchema = new Schema<NonNullable<Landlord['mpesaConfig']>>({
   passkeyEncrypted: { type: String, required: true },
   callbackUrl: { type: String, required: true },
   environment: { type: String, required: true, enum: ['sandbox', 'production'] },
+  transactionType: { type: String, enum: ['CustomerPayBillOnline', 'CustomerBuyGoodsOnline'], default: 'CustomerPayBillOnline' },
   enabled: { type: Boolean, required: true },
   updatedAt: { type: String, required: true }
 }, { ...schemaOptions, _id: false });

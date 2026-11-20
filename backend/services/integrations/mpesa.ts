@@ -15,6 +15,7 @@ export type MpesaLandlordConfig = {
   passkey: string;
   callbackUrl: string;
   environment: 'sandbox' | 'production';
+  transactionType?: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline';
   enabled: boolean;
 };
 
@@ -32,6 +33,9 @@ export function platformMpesaConfig(): MpesaLandlordConfig | undefined {
     passkey,
     callbackUrl,
     environment: process.env.MPESA_PLATFORM_ENV === 'production' ? 'production' : 'sandbox',
+    transactionType: process.env.MPESA_PLATFORM_TRANSACTION_TYPE === 'CustomerBuyGoodsOnline'
+      ? 'CustomerBuyGoodsOnline'
+      : 'CustomerPayBillOnline',
     enabled: true
   };
 }
@@ -90,6 +94,9 @@ function configuration() {
     passkey,
     callbackUrl,
     mode,
+    transactionType: process.env.MPESA_TRANSACTION_TYPE === 'CustomerBuyGoodsOnline'
+      ? 'CustomerBuyGoodsOnline' as const
+      : 'CustomerPayBillOnline' as const,
     configured: Boolean(consumerKey && consumerSecret && shortcode && passkey && callbackUrl),
     baseUrl: process.env.MPESA_ENV === 'production'
       ? 'https://api.safaricom.co.ke'
@@ -162,6 +169,7 @@ export async function initiateStkPush(input: StkPushInput): Promise<StkPushResul
     shortcode: selected.shortcode,
     passkey: selected.passkey,
     callbackUrl: selected.callbackUrl,
+    transactionType: selected.transactionType,
     baseUrl: selected.environment === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke'
   } : config;
   const requestTimestamp = timestamp();
@@ -177,7 +185,7 @@ export async function initiateStkPush(input: StkPushInput): Promise<StkPushResul
       BusinessShortCode: active.shortcode,
       Password: password,
       Timestamp: requestTimestamp,
-      TransactionType: 'CustomerPayBillOnline',
+      TransactionType: active.transactionType || 'CustomerPayBillOnline',
       Amount: Math.round(input.amount),
       PartyA: phone,
       PartyB: active.shortcode,

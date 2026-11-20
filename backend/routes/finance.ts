@@ -98,7 +98,8 @@ router.get('/mpesa-config', (req: AuthenticatedRequest, res) => {
     enabled: config?.enabled || false,
     shortcode: config?.shortcode || '',
     callbackUrl: config?.callbackUrl || '',
-    environment: config?.environment || 'sandbox'
+    environment: config?.environment || 'sandbox',
+    transactionType: config?.transactionType || 'CustomerPayBillOnline'
   });
 });
 
@@ -112,6 +113,7 @@ router.put('/mpesa-config', (req: AuthenticatedRequest, res) => {
     passkey: z.string().trim().min(1),
     callbackUrl: z.string().url(),
     environment: z.enum(['sandbox', 'production']).default('sandbox'),
+    transactionType: z.enum(['CustomerPayBillOnline', 'CustomerBuyGoodsOnline']).default('CustomerPayBillOnline'),
     enabled: z.boolean().default(true)
   }).safeParse(req.body);
   if (!parsed.success) {
@@ -126,6 +128,7 @@ router.put('/mpesa-config', (req: AuthenticatedRequest, res) => {
       passkeyEncrypted: encryptMpesaSecret(parsed.data.passkey),
       callbackUrl: parsed.data.callbackUrl,
       environment: parsed.data.environment,
+      transactionType: parsed.data.transactionType,
       enabled: parsed.data.enabled,
       updatedAt: new Date().toISOString()
     };
