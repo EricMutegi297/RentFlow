@@ -52,6 +52,7 @@ export interface Landlord extends LoginOtpFields {
     passkeyEncrypted: string;
     callbackUrl: string;
     environment: 'sandbox' | 'production';
+    transactionType: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline';
     enabled: boolean;
     updatedAt: string;
   };
