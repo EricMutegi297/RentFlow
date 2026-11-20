@@ -62,9 +62,19 @@ export function SubscriptionRequired({
 
         {canPay && workspace.subscriptionPayment?.shortcode && (
           <div className="subscription-paybill">
-            <span>Till / Buy Goods number</span>
-            <strong>{workspace.subscriptionPayment.shortcode}</strong>
-            <small>Use this number for manual Buy Goods payments.</small>
+            {workspace.subscriptionPayment.transactionType === 'CustomerBuyGoodsOnline' ? (
+              <>
+                <span>Buy Goods Till number</span>
+                <strong>{workspace.subscriptionPayment.tillNumber || 'Till number not configured'}</strong>
+                <small>Store number / Daraja short code: {workspace.subscriptionPayment.shortcode}</small>
+              </>
+            ) : (
+              <>
+                <span>Paybill number</span>
+                <strong>{workspace.subscriptionPayment.shortcode}</strong>
+                <small>Use the account number above as the account reference.</small>
+              </>
+            )}
             {workspace.subscriptionPayment.environment === 'sandbox' && (
               <small className="subscription-sandbox-note">Sandbox payment details are for testing and cannot receive real payments.</small>
             )}

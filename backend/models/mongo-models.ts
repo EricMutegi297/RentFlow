@@ -72,6 +72,7 @@ superAdminSchema.index({ username: 1 }, { unique: true });
 
 const mpesaConfigSchema = new Schema<NonNullable<Landlord['mpesaConfig']>>({
   shortcode: { type: String, required: true, trim: true },
+  tillNumber: { type: String, trim: true },
   consumerKeyEncrypted: { type: String, required: true },
   consumerSecretEncrypted: { type: String, required: true },
   passkeyEncrypted: { type: String, required: true },

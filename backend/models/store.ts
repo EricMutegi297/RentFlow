@@ -47,6 +47,7 @@ export interface Landlord extends LoginOtpFields {
   passwordResetExpiresAt?: string;
   mpesaConfig?: {
     shortcode: string;
+    tillNumber?: string;
     consumerKeyEncrypted: string;
     consumerSecretEncrypted: string;
     passkeyEncrypted: string;

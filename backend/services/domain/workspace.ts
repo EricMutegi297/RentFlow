@@ -62,6 +62,7 @@ export function sanitizeLandlord(landlord: Landlord) {
           configured: true,
           enabled: mpesaConfig.enabled,
           shortcode: mpesaConfig.shortcode,
+          tillNumber: mpesaConfig.tillNumber,
           environment: mpesaConfig.environment,
           transactionType: mpesaConfig.transactionType || 'CustomerPayBillOnline'
         }

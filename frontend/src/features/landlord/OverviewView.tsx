@@ -9,7 +9,7 @@ type OverviewDestination = 'finance' | 'properties' | 'leases' | 'operations'
 
 export function OverviewView({ workspace, onAction, onNavigate }: { workspace: Workspace; onAction: WorkspaceAction; onNavigate: (view: OverviewDestination) => void }) {
   const [phone, setPhone] = useState('')
-  const [mpesa, setMpesa] = useState({ shortcode: workspace.landlord.mpesa?.shortcode || '', consumerKey: '', consumerSecret: '', passkey: '', callbackUrl: '', environment: workspace.landlord.mpesa?.environment || 'sandbox', transactionType: workspace.landlord.mpesa?.transactionType || 'CustomerPayBillOnline', enabled: true })
+  const [mpesa, setMpesa] = useState({ shortcode: workspace.landlord.mpesa?.shortcode || '', tillNumber: workspace.landlord.mpesa?.tillNumber || '', consumerKey: '', consumerSecret: '', passkey: '', callbackUrl: '', environment: workspace.landlord.mpesa?.environment || 'sandbox', transactionType: workspace.landlord.mpesa?.transactionType || 'CustomerPayBillOnline', enabled: true })
   const [cardPayment, setCardPayment] = useState({
     secretKey: '',
     environment: workspace.landlord.cardPayments?.environment || 'sandbox',
@@ -147,15 +147,16 @@ export function OverviewView({ workspace, onAction, onNavigate }: { workspace: W
 
     {workspace.currentUser.role === 'landlord' && <section className="panel form-panel"><SectionHeading title="Landlord M-Pesa settlement" description="Connect this landlord's PayBill or Till so tenant payments settle into the correct account." />
       <div className="form-grid three-columns">
-        <label><span>PayBill/Till shortcode</span><input value={mpesa.shortcode} onChange={(event) => setMpesa({ ...mpesa, shortcode: event.target.value })} /></label>
+        <label><span>Store number / short code</span><input value={mpesa.shortcode} onChange={(event) => setMpesa({ ...mpesa, shortcode: event.target.value })} /></label>
         <label><span>Environment</span><select value={mpesa.environment} onChange={(event) => setMpesa({ ...mpesa, environment: event.target.value })}><option value="sandbox">Sandbox</option><option value="production">Production</option></select></label>
         <label><span>Merchant type</span><select value={mpesa.transactionType} onChange={(event) => setMpesa({ ...mpesa, transactionType: event.target.value as 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline' })}><option value="CustomerPayBillOnline">PayBill</option><option value="CustomerBuyGoodsOnline">Till / Buy Goods</option></select></label>
+        {mpesa.transactionType === 'CustomerBuyGoodsOnline' && <label><span>Buy Goods Till number</span><input value={mpesa.tillNumber} onChange={(event) => setMpesa({ ...mpesa, tillNumber: event.target.value })} /></label>}
         <label><span>Callback URL</span><input type="url" placeholder="https://your-domain/api/mpesa/callback" value={mpesa.callbackUrl} onChange={(event) => setMpesa({ ...mpesa, callbackUrl: event.target.value })} /></label>
         <label><span>Consumer key</span><input type="password" value={mpesa.consumerKey} onChange={(event) => setMpesa({ ...mpesa, consumerKey: event.target.value })} /></label>
         <label><span>Consumer secret</span><input type="password" value={mpesa.consumerSecret} onChange={(event) => setMpesa({ ...mpesa, consumerSecret: event.target.value })} /></label>
         <label><span>Passkey</span><input type="password" value={mpesa.passkey} onChange={(event) => setMpesa({ ...mpesa, passkey: event.target.value })} /></label>
       </div>
-      <div className="form-actions"><button className="primary-button" disabled={!mpesa.shortcode || !mpesa.consumerKey || !mpesa.consumerSecret || !mpesa.passkey || !mpesa.callbackUrl} onClick={() => void onAction('/mpesa-config', { ...mpesa, enabled: true })}>{workspace.landlord.mpesa?.configured ? 'Update M-Pesa account' : 'Connect M-Pesa account'}</button><span className="muted">{workspace.landlord.mpesa?.configured ? `${workspace.landlord.mpesa.environment} account configured` : 'No landlord account connected yet.'}</span></div>
+      <div className="form-actions"><button className="primary-button" disabled={!mpesa.shortcode || (mpesa.transactionType === 'CustomerBuyGoodsOnline' && !mpesa.tillNumber) || !mpesa.consumerKey || !mpesa.consumerSecret || !mpesa.passkey || !mpesa.callbackUrl} onClick={() => void onAction('/mpesa-config', { ...mpesa, enabled: true })}>{workspace.landlord.mpesa?.configured ? 'Update M-Pesa account' : 'Connect M-Pesa account'}</button><span className="muted">{workspace.landlord.mpesa?.configured ? `${workspace.landlord.mpesa.environment} account configured` : 'No landlord account connected yet.'}</span></div>
     </section>}
 
     {workspace.currentUser.role === 'landlord' && <section className="panel form-panel"><SectionHeading title="Local bank card settlement" description="Connect this landlord's Flutterwave merchant account. Use a test key in sandbox or a live key in production; Flutterwave determines the checkout environment from the key." />

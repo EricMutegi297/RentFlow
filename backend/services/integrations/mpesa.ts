@@ -10,6 +10,7 @@ export type StkPushInput = {
 
 export type MpesaLandlordConfig = {
   shortcode: string;
+  partyB?: string;
   consumerKey: string;
   consumerSecret: string;
   passkey: string;
@@ -23,29 +24,37 @@ export function platformMpesaConfig(): MpesaLandlordConfig | undefined {
   const consumerKey = process.env.MPESA_PLATFORM_CONSUMER_KEY;
   const consumerSecret = process.env.MPESA_PLATFORM_CONSUMER_SECRET;
   const shortcode = process.env.MPESA_PLATFORM_SHORTCODE;
+  const tillNumber = process.env.MPESA_PLATFORM_TILL_NUMBER?.trim();
   const passkey = process.env.MPESA_PLATFORM_PASSKEY;
   const callbackUrl = process.env.MPESA_PLATFORM_CALLBACK_URL;
+  const transactionType = process.env.MPESA_PLATFORM_TRANSACTION_TYPE === 'CustomerBuyGoodsOnline'
+    ? 'CustomerBuyGoodsOnline'
+    : 'CustomerPayBillOnline';
   if (!consumerKey || !consumerSecret || !shortcode || !passkey || !callbackUrl) return undefined;
+  if (transactionType === 'CustomerBuyGoodsOnline' && !tillNumber) return undefined;
   return {
     consumerKey,
     consumerSecret,
     shortcode,
+    partyB: transactionType === 'CustomerBuyGoodsOnline' ? tillNumber : shortcode,
     passkey,
     callbackUrl,
     environment: process.env.MPESA_PLATFORM_ENV === 'production' ? 'production' : 'sandbox',
-    transactionType: process.env.MPESA_PLATFORM_TRANSACTION_TYPE === 'CustomerBuyGoodsOnline'
-      ? 'CustomerBuyGoodsOnline'
-      : 'CustomerPayBillOnline',
+    transactionType,
     enabled: true
   };
 }
 
 export function platformMpesaPaymentInfo() {
-  const config = platformMpesaConfig();
+  const transactionType = process.env.MPESA_PLATFORM_TRANSACTION_TYPE === 'CustomerBuyGoodsOnline'
+    ? 'CustomerBuyGoodsOnline'
+    : 'CustomerPayBillOnline';
   return {
-    shortcode: config?.shortcode || '',
-    environment: config?.environment || 'sandbox',
-    stkPushAvailable: Boolean(config)
+    shortcode: process.env.MPESA_PLATFORM_SHORTCODE?.trim() || '',
+    tillNumber: process.env.MPESA_PLATFORM_TILL_NUMBER?.trim() || '',
+    transactionType,
+    environment: process.env.MPESA_PLATFORM_ENV === 'production' ? 'production' as const : 'sandbox' as const,
+    stkPushAvailable: Boolean(platformMpesaConfig())
   };
 }
 
@@ -83,9 +92,13 @@ function configuration() {
   const consumerKey = process.env.MPESA_CONSUMER_KEY;
   const consumerSecret = process.env.MPESA_CONSUMER_SECRET;
   const shortcode = process.env.MPESA_SHORTCODE;
+  const tillNumber = process.env.MPESA_TILL_NUMBER?.trim();
   const passkey = process.env.MPESA_PASSKEY;
   const callbackUrl = process.env.MPESA_CALLBACK_URL;
   const mode = process.env.MPESA_MODE || 'simulation';
+  const transactionType = process.env.MPESA_TRANSACTION_TYPE === 'CustomerBuyGoodsOnline'
+    ? 'CustomerBuyGoodsOnline' as const
+    : 'CustomerPayBillOnline' as const;
 
   return {
     consumerKey,
@@ -94,10 +107,12 @@ function configuration() {
     passkey,
     callbackUrl,
     mode,
-    transactionType: process.env.MPESA_TRANSACTION_TYPE === 'CustomerBuyGoodsOnline'
-      ? 'CustomerBuyGoodsOnline' as const
-      : 'CustomerPayBillOnline' as const,
-    configured: Boolean(consumerKey && consumerSecret && shortcode && passkey && callbackUrl),
+    transactionType,
+    partyB: transactionType === 'CustomerBuyGoodsOnline' ? tillNumber : shortcode,
+    configured: Boolean(
+      consumerKey && consumerSecret && shortcode && passkey && callbackUrl
+        && (transactionType !== 'CustomerBuyGoodsOnline' || tillNumber)
+    ),
     baseUrl: process.env.MPESA_ENV === 'production'
       ? 'https://api.safaricom.co.ke'
       : 'https://sandbox.safaricom.co.ke'
@@ -148,6 +163,9 @@ export async function initiateStkPush(input: StkPushInput): Promise<StkPushResul
   if (selected && !selected.enabled) {
     throw new Error('The landlord M-Pesa account is disabled.');
   }
+  if (selected?.transactionType === 'CustomerBuyGoodsOnline' && !selected.partyB) {
+    throw new Error('The Buy Goods Till number is not configured.');
+  }
 
   if (!selected && config.mode === 'simulation') {
     const suffix = Date.now().toString();
@@ -167,6 +185,7 @@ export async function initiateStkPush(input: StkPushInput): Promise<StkPushResul
     consumerKey: selected.consumerKey,
     consumerSecret: selected.consumerSecret,
     shortcode: selected.shortcode,
+    partyB: selected.partyB || selected.shortcode,
     passkey: selected.passkey,
     callbackUrl: selected.callbackUrl,
     transactionType: selected.transactionType,
@@ -188,7 +207,7 @@ export async function initiateStkPush(input: StkPushInput): Promise<StkPushResul
       TransactionType: active.transactionType || 'CustomerPayBillOnline',
       Amount: Math.round(input.amount),
       PartyA: phone,
-      PartyB: active.shortcode,
+      PartyB: active.partyB || active.shortcode,
       PhoneNumber: phone,
       CallBackURL: active.callbackUrl,
       AccountReference: input.accountReference.slice(0, 12),
