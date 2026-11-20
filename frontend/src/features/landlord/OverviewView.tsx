@@ -9,7 +9,7 @@ type OverviewDestination = 'finance' | 'properties' | 'leases' | 'operations'
 
 export function OverviewView({ workspace, onAction, onNavigate }: { workspace: Workspace; onAction: WorkspaceAction; onNavigate: (view: OverviewDestination) => void }) {
   const [phone, setPhone] = useState('')
-  const [mpesa, setMpesa] = useState({ shortcode: workspace.landlord.mpesa?.shortcode || '', consumerKey: '', consumerSecret: '', passkey: '', callbackUrl: '', environment: workspace.landlord.mpesa?.environment || 'sandbox', enabled: true })
+  const [mpesa, setMpesa] = useState({ shortcode: workspace.landlord.mpesa?.shortcode || '', consumerKey: '', consumerSecret: '', passkey: '', callbackUrl: '', environment: workspace.landlord.mpesa?.environment || 'sandbox', transactionType: workspace.landlord.mpesa?.transactionType || 'CustomerPayBillOnline', enabled: true })
   const [cardPayment, setCardPayment] = useState({
     secretKey: '',
     environment: workspace.landlord.cardPayments?.environment || 'sandbox',
@@ -149,6 +149,7 @@ export function OverviewView({ workspace, onAction, onNavigate }: { workspace: W
       <div className="form-grid three-columns">
         <label><span>PayBill/Till shortcode</span><input value={mpesa.shortcode} onChange={(event) => setMpesa({ ...mpesa, shortcode: event.target.value })} /></label>
         <label><span>Environment</span><select value={mpesa.environment} onChange={(event) => setMpesa({ ...mpesa, environment: event.target.value })}><option value="sandbox">Sandbox</option><option value="production">Production</option></select></label>
+        <label><span>Merchant type</span><select value={mpesa.transactionType} onChange={(event) => setMpesa({ ...mpesa, transactionType: event.target.value as 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline' })}><option value="CustomerPayBillOnline">PayBill</option><option value="CustomerBuyGoodsOnline">Till / Buy Goods</option></select></label>
         <label><span>Callback URL</span><input type="url" placeholder="https://your-domain/api/mpesa/callback" value={mpesa.callbackUrl} onChange={(event) => setMpesa({ ...mpesa, callbackUrl: event.target.value })} /></label>
         <label><span>Consumer key</span><input type="password" value={mpesa.consumerKey} onChange={(event) => setMpesa({ ...mpesa, consumerKey: event.target.value })} /></label>
         <label><span>Consumer secret</span><input type="password" value={mpesa.consumerSecret} onChange={(event) => setMpesa({ ...mpesa, consumerSecret: event.target.value })} /></label>

@@ -58,7 +58,13 @@ export function sanitizeLandlord(landlord: Landlord) {
   return {
     ...safeLandlord,
     mpesa: mpesaConfig
-      ? { configured: true, enabled: mpesaConfig.enabled, shortcode: mpesaConfig.shortcode, environment: mpesaConfig.environment }
+      ? {
+          configured: true,
+          enabled: mpesaConfig.enabled,
+          shortcode: mpesaConfig.shortcode,
+          environment: mpesaConfig.environment,
+          transactionType: mpesaConfig.transactionType || 'CustomerPayBillOnline'
+        }
       : { configured: false, enabled: false },
     cardPayments: cardPaymentConfig
       ? { configured: true, enabled: cardPaymentConfig.enabled, environment: cardPaymentConfig.environment }
