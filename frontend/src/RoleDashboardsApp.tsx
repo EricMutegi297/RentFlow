@@ -33,6 +33,7 @@ export default function RoleDashboardsApp() {
   const [authMode, setAuthMode] = useState<'signup' | 'login'>('login')
   const [mfaChallenge, setMfaChallenge] = useState<{ challengeId: string; emailHint: string } | null>(null)
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
+  const [monitoringSubscriptionPayment, setMonitoringSubscriptionPayment] = useState(false)
 
   useEffect(() => {
     if (!message) return
@@ -189,6 +190,59 @@ export default function RoleDashboardsApp() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!monitoringSubscriptionPayment) return
+    let active = true
+    const deadline = Date.now() + 5 * 60 * 1000
+    let consecutiveFailures = 0
+    let timeout: number | undefined
+
+    const checkSubscriptionAccess = async () => {
+      try {
+        const data = await apiRequest<{ workspace: AppWorkspace }>('/auth/me')
+        if (!active) return
+        consecutiveFailures = 0
+        setError('')
+        setWorkspace(data.workspace)
+        if ('landlord' in data.workspace && !data.workspace.access.locked) {
+          setMonitoringSubscriptionPayment(false)
+          setMessage('Payment confirmed. Your dashboard access has been restored.')
+          return
+        }
+      } catch (checkError) {
+        if (!active) return
+        if (checkError instanceof ApiError && checkError.status === 401) {
+          clearToken()
+          setWorkspace(null)
+          setMonitoringSubscriptionPayment(false)
+          setError(checkError.message)
+          return
+        }
+        consecutiveFailures += 1
+        if (consecutiveFailures === 3) {
+          setError(checkError instanceof Error
+            ? `Could not check payment confirmation: ${checkError.message}`
+            : 'Could not check payment confirmation. Retrying automatically.')
+        }
+      }
+
+      if (Date.now() >= deadline) {
+        setMonitoringSubscriptionPayment(false)
+        setError(consecutiveFailures
+          ? 'Could not confirm payment automatically. If you completed payment, tap “I’ve paid · Check access” or contact support.'
+          : 'Payment confirmation is still pending. If you completed payment, tap “I’ve paid · Check access” or contact support.')
+        return
+      }
+      timeout = window.setTimeout(() => { void checkSubscriptionAccess() }, Math.min(3000, deadline - Date.now()))
+    }
+
+    timeout = window.setTimeout(() => { void checkSubscriptionAccess() }, 3000)
+    return () => {
+      active = false
+      if (timeout !== undefined) window.clearTimeout(timeout)
+    }
+  }, [monitoringSubscriptionPayment])
+
   const submitAuth = async (mode: 'signup' | 'login' | 'forgot' | 'reset' | 'verify-otp' | 'resend-otp', values: AuthValues) => {
     setLoading(true); setError(''); setMessage('')
     try {
@@ -251,7 +305,12 @@ export default function RoleDashboardsApp() {
     try {
       const data = await apiRequest<ActionResponse>(`/landlords/${workspace.landlord.id}${path}`, { method, body: JSON.stringify(body) })
       setWorkspace(data.workspace)
-      setMessage(data.message)
+      if (path === '/subscribe') {
+        setMonitoringSubscriptionPayment(true)
+        setMessage('M-Pesa prompt sent. Your dashboard will open automatically after payment is confirmed.')
+      } else {
+        setMessage(data.message)
+      }
       return true
     } catch (actionError) {
       const text = actionError instanceof Error ? actionError.message : 'Update failed.'
