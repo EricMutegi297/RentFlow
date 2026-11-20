@@ -33,6 +33,8 @@ services:
         value: sandbox
       - key: MPESA_TRANSACTION_TYPE
         value: CustomerPayBillOnline
+      - key: MPESA_TILL_NUMBER
+        sync: false
       - key: MPESA_CONFIG_ENCRYPTION_KEY
         sync: false
       - key: MPESA_PLATFORM_CONSUMER_KEY
@@ -41,11 +43,13 @@ services:
         sync: false
       - key: MPESA_PLATFORM_SHORTCODE
         sync: false
+      - key: MPESA_PLATFORM_TILL_NUMBER
+        sync: false
       - key: MPESA_PLATFORM_PASSKEY
         sync: false
       - key: MPESA_PLATFORM_CALLBACK_URL
         sync: false
       - key: MPESA_PLATFORM_ENV
-        value: sandbox
+        value: production
       - key: MPESA_PLATFORM_TRANSACTION_TYPE
         value: CustomerBuyGoodsOnline

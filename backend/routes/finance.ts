@@ -97,6 +97,7 @@ router.get('/mpesa-config', (req: AuthenticatedRequest, res) => {
     configured: Boolean(config),
     enabled: config?.enabled || false,
     shortcode: config?.shortcode || '',
+    tillNumber: config?.tillNumber || '',
     callbackUrl: config?.callbackUrl || '',
     environment: config?.environment || 'sandbox',
     transactionType: config?.transactionType || 'CustomerPayBillOnline'
@@ -108,6 +109,7 @@ router.put('/mpesa-config', (req: AuthenticatedRequest, res) => {
   if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
   const parsed = z.object({
     shortcode: z.string().trim().min(5),
+    tillNumber: z.string().trim().optional(),
     consumerKey: z.string().trim().min(1),
     consumerSecret: z.string().trim().min(1),
     passkey: z.string().trim().min(1),
@@ -120,9 +122,14 @@ router.put('/mpesa-config', (req: AuthenticatedRequest, res) => {
     res.status(400).json({ message: validationMessage(parsed.error) });
     return;
   }
+  if (parsed.data.transactionType === 'CustomerBuyGoodsOnline' && !parsed.data.tillNumber) {
+    res.status(400).json({ message: 'Enter the Buy Goods Till number.' });
+    return;
+  }
   try {
     context.landlord.mpesaConfig = {
       shortcode: parsed.data.shortcode,
+      tillNumber: parsed.data.tillNumber || undefined,
       consumerKeyEncrypted: encryptMpesaSecret(parsed.data.consumerKey),
       consumerSecretEncrypted: encryptMpesaSecret(parsed.data.consumerSecret),
       passkeyEncrypted: encryptMpesaSecret(parsed.data.passkey),
@@ -253,11 +260,15 @@ router.post('/payments/mpesa', async (req: AuthenticatedRequest, res) => {
   try {
     const landlordConfig = context.landlord.mpesaConfig ? {
       shortcode: context.landlord.mpesaConfig.shortcode,
+      partyB: context.landlord.mpesaConfig.transactionType === 'CustomerBuyGoodsOnline'
+        ? context.landlord.mpesaConfig.tillNumber
+        : context.landlord.mpesaConfig.shortcode,
       consumerKey: decryptMpesaSecret(context.landlord.mpesaConfig.consumerKeyEncrypted),
       consumerSecret: decryptMpesaSecret(context.landlord.mpesaConfig.consumerSecretEncrypted),
       passkey: decryptMpesaSecret(context.landlord.mpesaConfig.passkeyEncrypted),
       callbackUrl: context.landlord.mpesaConfig.callbackUrl,
       environment: context.landlord.mpesaConfig.environment,
+      transactionType: context.landlord.mpesaConfig.transactionType,
       enabled: context.landlord.mpesaConfig.enabled
     } : undefined;
     const provider = await initiateStkPush({

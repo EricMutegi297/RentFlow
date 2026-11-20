@@ -145,17 +145,19 @@ On startup, legacy MongoDB records that are missing an application `id` are assi
 
 `MPESA_MODE=simulation` completes local transactions without contacting Safaricom. For sandbox or live use, configure the Daraja consumer key, consumer secret, shortcode, passkey, and a public HTTPS callback URL, then set `MPESA_MODE=live`. Use `MPESA_ENV=sandbox` until the Daraja application is approved for production.
 
-Each landlord can instead connect an individual PayBill or Till from the landlord overview screen. Set `MPESA_CONFIG_ENCRYPTION_KEY` to a random secret of at least 32 characters before saving landlord credentials. Nyumbara encrypts each consumer key, consumer secret, and passkey at rest; they are never returned to the browser. Tenant STK requests use the landlord account associated with the tenant, while local simulation remains available when no landlord account is configured.
+Each landlord can instead connect an individual PayBill or Till from the landlord overview screen. For Buy Goods, configure the store shortcode and Till number separately. Set `MPESA_CONFIG_ENCRYPTION_KEY` to a random secret of at least 32 characters before saving landlord credentials. Nyumbara encrypts each consumer key, consumer secret, and passkey at rest; they are never returned to the browser. Tenant STK requests use the landlord account associated with the tenant, while local simulation remains available when no landlord account is configured.
 
-Nyumbara subscription payments use the platform's own PayBill/Till and are separate from landlord tenant collections. Configure these server variables to enable real subscription prompts:
+Nyumbara subscription payments use the platform's own PayBill/Till and are separate from landlord tenant collections. For Buy Goods, set the Daraja store shortcode separately from the Till number; STK Push uses the shortcode as `BusinessShortCode` and the Till as `PartyB`. Configure these server variables to enable real subscription prompts:
 
 ```env
 MPESA_PLATFORM_CONSUMER_KEY=...
 MPESA_PLATFORM_CONSUMER_SECRET=...
 MPESA_PLATFORM_SHORTCODE=...
+MPESA_PLATFORM_TILL_NUMBER=...
 MPESA_PLATFORM_PASSKEY=...
 MPESA_PLATFORM_CALLBACK_URL=https://api.nyumbara.com/api/mpesa/callback
-MPESA_PLATFORM_ENV=sandbox
+MPESA_PLATFORM_ENV=production
+MPESA_PLATFORM_TRANSACTION_TYPE=CustomerBuyGoodsOnline
 ```
 
 Subscription payments are blocked with a clear configuration message until all platform credentials are present; they never fall back to simulation.
