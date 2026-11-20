@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseShape, Landlord } from '../../models/store';
-import { Actor, buildWorkspace, canAccessLockedWorkspace, canManageProperty } from './workspace';
+import { Actor, buildWorkspace, canAccessLockedWorkspace, canManageProperty, subscriptionPlans } from './workspace';
 
 const landlord: Landlord = {
   id: 'landlord_1',
@@ -119,6 +119,10 @@ const actor: Actor = {
   propertyId: 'property_shared',
   propertyIds: ['property_shared']
 };
+
+test('monthly subscription plan costs KES 5', () => {
+  assert.equal(subscriptionPlans.find((plan) => plan.id === 'monthly')?.amount, 5);
+});
 
 test('co-owner property management is limited to assigned properties', () => {
   assert.equal(canManageProperty(actor, 'property_shared'), true);

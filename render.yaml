@@ -42,9 +42,9 @@ services:
       - key: MPESA_PLATFORM_CONSUMER_SECRET
         sync: false
       - key: MPESA_PLATFORM_SHORTCODE
-        sync: false
+        value: "1418472"
       - key: MPESA_PLATFORM_TILL_NUMBER
-        sync: false
+        value: "1886214"
       - key: MPESA_PLATFORM_PASSKEY
         sync: false
       - key: MPESA_PLATFORM_CALLBACK_URL

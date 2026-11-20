@@ -36,7 +36,7 @@ export type WorkspaceContext = {
 };
 
 export const subscriptionPlans = [
-  { id: 'monthly', label: 'Monthly', amount: 1500, durationDays: 30 },
+  { id: 'monthly', label: 'Monthly', amount: 5, durationDays: 30 },
   { id: 'quarterly', label: 'Quarterly', amount: 4000, durationDays: 90 },
   { id: 'yearly', label: 'Yearly', amount: 14000, durationDays: 365 }
 ] as const;
