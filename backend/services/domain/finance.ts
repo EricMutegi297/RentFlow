@@ -157,8 +157,15 @@ export function createTenantInvoice(
   const tenant = db.tenants.find((item) => item.id === input.tenantId && item.landlordId === input.landlordId);
   if (!tenant) throw new Error('Tenant was not found for this invoice.');
   const property = db.properties.find((item) => item.id === tenant.propertyId && item.landlordId === input.landlordId);
+  const startMonth = tenant.leaseStart?.slice(0, 7);
+  const rentForInvoice = input.month === startMonth
+    ? 0
+    : Number(tenant.monthlyRent || 0);
+  if (rentForInvoice > 0) {
+    tenant.balance = Number((Number(tenant.balance || 0) + rentForInvoice).toFixed(2));
+  }
   const lines = [
-    { category: 'rent' as const, description: `Rent - ${input.month}`, amount: Number(tenant.monthlyRent || 0) },
+    { category: 'rent' as const, description: `Rent - ${input.month}`, amount: rentForInvoice > 0 ? rentForInvoice : Number(tenant.monthlyRent || 0) },
     { category: 'water' as const, description: `Water - ${input.month}`, amount: Number(tenant.waterBalance || 0) },
     { category: 'garbage' as const, description: `Garbage - ${input.month}`, amount: Number(tenant.garbageBalance || 0) },
     { category: 'agreement' as const, description: 'Outstanding tenancy agreement fee', amount: Number(tenant.agreementFeeBalance || 0) }

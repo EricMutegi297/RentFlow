@@ -69,7 +69,7 @@ export function TenantDashboard({ workspace, loading, onAction, onDownload, onRe
           <div><dt>Monthly rent</dt><dd>{currency.format(tenant?.monthlyRent || 0)}</dd></div>
           <div><dt>Total amount due</dt><dd>{currency.format(tenantAmountDue)}</dd></div>
           <div><dt>Next due date</dt><dd>{shortDate(nextDueDate.toISOString())}</dd></div>
-          <div><dt>Lease expires</dt><dd>{shortDate(tenant?.leaseEnd)}</dd></div>
+          <div><dt>Lease period</dt><dd>Monthly tenancy · active until move-out</dd></div>
         </dl></div>
         <div className="panel"><SectionHeading title="Lease details" /><dl className="detail-list">
           <div><dt>Property</dt><dd>{propertyName(workspace.properties, tenant?.propertyId || '')}</dd></div>
