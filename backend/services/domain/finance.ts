@@ -12,6 +12,59 @@ import {
 } from '../../models/store';
 import { addDays, planDurationDays } from '../../utils/trial';
 
+export type UnsettledRentMonth = { month: string; amount: number };
+
+export function getUnsettledRentMonths(
+  tenant: DatabaseShape['tenants'][number],
+  payments: Payment[],
+  now = new Date()
+): UnsettledRentMonth[] {
+  const rent = Number(tenant.monthlyRent);
+  const leaseStart = new Date(`${tenant.leaseStart}T00:00:00.000Z`);
+  if (!Number.isFinite(rent) || rent <= 0 || !Number.isFinite(leaseStart.getTime())) return [];
+
+  const dueDay = Math.min(28, Math.max(1, Number(tenant.rentDueDate) || 5));
+  const start = new Date(Date.UTC(leaseStart.getUTCFullYear(), leaseStart.getUTCMonth(), 1));
+  const current = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const vacatedAt = tenant.status === 'vacated' && tenant.vacatedAt
+    ? new Date(tenant.vacatedAt)
+    : undefined;
+  const months: UnsettledRentMonth[] = [];
+  let credit = payments
+    .filter((payment) => payment.tenantId === tenant.id && payment.category === 'rent' &&
+      (payment.status || 'completed') === 'completed' && new Date(payment.createdAt) <= now)
+    .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+
+  for (const cursor = start; cursor <= current; cursor.setUTCMonth(cursor.getUTCMonth() + 1)) {
+    const month = cursor.toISOString().slice(0, 7);
+    const dueDate = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth(), dueDay));
+    const firstMonth = month === tenant.leaseStart.slice(0, 7);
+    if (!firstMonth && dueDate > now) continue;
+    if (vacatedAt && (firstMonth ? leaseStart : dueDate) > vacatedAt) continue;
+
+    const paid = Math.min(rent, credit);
+    credit = Number((credit - paid).toFixed(2));
+    const outstanding = Number((rent - paid).toFixed(2));
+    if (outstanding > 0) months.push({ month, amount: outstanding });
+  }
+  return months;
+}
+
+export function reconcileMonthlyRentBalances(db: DatabaseShape, landlordId: string, now = new Date()) {
+  let changed = false;
+  db.tenants
+    .filter((tenant) => tenant.landlordId === landlordId && tenant.status !== 'vacated')
+    .forEach((tenant) => {
+      const months = getUnsettledRentMonths(tenant, db.payments, now);
+      const balance = Number(months.reduce((sum, item) => sum + item.amount, 0).toFixed(2));
+      if (Number(tenant.balance || 0) !== balance) {
+        tenant.balance = balance;
+        changed = true;
+      }
+    });
+  return changed;
+}
+
 export function calculateWaterCharge(previousReading: number, currentReading: number, rate: number) {
   if (![previousReading, currentReading, rate].every(Number.isFinite)) {
     throw new Error('Meter readings and rate must be valid numbers.');
@@ -147,6 +200,9 @@ export function createCompletedPayment(
   };
   db.ledgerEntries ||= [];
   db.ledgerEntries.push(ledgerEntry);
+  if (input.category === 'rent') {
+    tenant.balance = Number(getUnsettledRentMonths(tenant, db.payments).reduce((sum, item) => sum + item.amount, 0).toFixed(2));
+  }
   return payment;
 }
 
@@ -157,15 +213,8 @@ export function createTenantInvoice(
   const tenant = db.tenants.find((item) => item.id === input.tenantId && item.landlordId === input.landlordId);
   if (!tenant) throw new Error('Tenant was not found for this invoice.');
   const property = db.properties.find((item) => item.id === tenant.propertyId && item.landlordId === input.landlordId);
-  const startMonth = tenant.leaseStart?.slice(0, 7);
-  const rentForInvoice = input.month === startMonth
-    ? 0
-    : Number(tenant.monthlyRent || 0);
-  if (rentForInvoice > 0) {
-    tenant.balance = Number((Number(tenant.balance || 0) + rentForInvoice).toFixed(2));
-  }
   const lines = [
-    { category: 'rent' as const, description: `Rent - ${input.month}`, amount: rentForInvoice > 0 ? rentForInvoice : Number(tenant.monthlyRent || 0) },
+    { category: 'rent' as const, description: `Rent - ${input.month}`, amount: Number(tenant.monthlyRent || 0) },
     { category: 'water' as const, description: `Water - ${input.month}`, amount: Number(tenant.waterBalance || 0) },
     { category: 'garbage' as const, description: `Garbage - ${input.month}`, amount: Number(tenant.garbageBalance || 0) },
     { category: 'agreement' as const, description: 'Outstanding tenancy agreement fee', amount: Number(tenant.agreementFeeBalance || 0) }

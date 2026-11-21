@@ -20,7 +20,7 @@ function database(): DatabaseShape {
       phone: '0712345678',
       email: 'tenant@example.com',
       rentDueDate: '5',
-      leaseStart: '2026-01-01',
+      leaseStart: new Date().toISOString().slice(0, 10),
       leaseEnd: '',
       monthlyRent: 1000,
       balance: 1000,

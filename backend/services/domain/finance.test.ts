@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseShape } from '../../models/store';
-import { calculateWaterCharge, completeCardPaymentTransaction, completeMpesaTransaction, createCompletedPayment, createSubscriptionInvoice, createTenantInvoice } from './finance';
+import { DatabaseShape, Payment } from '../../models/store';
+import { calculateWaterCharge, completeCardPaymentTransaction, completeMpesaTransaction, createCompletedPayment, createSubscriptionInvoice, createTenantInvoice, getUnsettledRentMonths, reconcileMonthlyRentBalances } from './finance';
 
 function database(): DatabaseShape {
   return {
@@ -10,7 +10,7 @@ function database(): DatabaseShape {
     waterMeterReadings: [], maintenanceIssues: [], notices: [], auditLogs: [], mpesaTransactions: [], subscriptionPayments: [], subscriptionInvoices: [],
     tenants: [{
       id: 'tenant_1', landlordId: 'landlord_1', propertyId: 'property_1', unitId: 'unit_1', fullName: 'Tenant',
-      idNumber: '', phone: '0712345678', email: 'tenant@example.com', rentDueDate: '5', leaseStart: '2026-01-01',
+      idNumber: '', phone: '0712345678', email: 'tenant@example.com', rentDueDate: '5', leaseStart: new Date().toISOString().slice(0, 10),
       leaseEnd: '', monthlyRent: 20000, balance: 20000, waterBalance: 1500, garbageBalance: 500,
       createdByRole: 'landlord', createdAt: '2026-01-01T00:00:00.000Z', status: 'active'
     }]
@@ -103,10 +103,10 @@ test('tenant invoices total monthly charges and add ledger debits', () => {
   assert.equal(invoice.lines.length, 3);
   assert.equal(db.ledgerEntries?.filter((entry) => entry.invoiceId === invoice.id).length, 3);
   assert.equal(db.tenantInvoices?.[0].status, 'issued');
-  assert.equal(db.tenants[0].balance, 40000);
+  assert.equal(db.tenants[0].balance, 20000);
 });
 
-test('first-month invoice does not duplicate the opening rent balance', () => {
+test('creating an invoice does not modify the reconciled rent balance', () => {
   const db = database();
   createTenantInvoice(db, {
     landlordId: 'landlord_1',
@@ -115,6 +115,40 @@ test('first-month invoice does not duplicate the opening rent balance', () => {
     dueDate: '2026-01-05'
   });
   assert.equal(db.tenants[0].balance, 20000);
+});
+
+test('monthly rent arrears list every unpaid month and subtract completed rent payments oldest-first', () => {
+  const db = database();
+  const tenant = db.tenants[0];
+  tenant.leaseStart = '2026-09-10';
+  tenant.monthlyRent = 1000;
+  const payments: Payment[] = [{
+    id: 'payment_1', landlordId: tenant.landlordId, tenantId: tenant.id, amount: 1500,
+    method: 'Cash', reference: 'CASH-1', receiptNumber: 'R-1', category: 'rent',
+    status: 'completed', provider: 'manual', updatedByRole: 'tenant', updatedByName: tenant.fullName,
+    createdAt: '2026-10-10T00:00:00.000Z'
+  }];
+  db.payments = payments;
+  const now = new Date('2026-11-21T12:00:00.000Z');
+
+  assert.deepEqual(getUnsettledRentMonths(tenant, payments, now), [
+    { month: '2026-10', amount: 500 },
+    { month: '2026-11', amount: 1000 }
+  ]);
+  assert.equal(reconcileMonthlyRentBalances(db, tenant.landlordId, now), true);
+  assert.equal(tenant.balance, 1500);
+});
+
+test('monthly rent for the current month is not due before its configured due day', () => {
+  const db = database();
+  const tenant = db.tenants[0];
+  tenant.leaseStart = '2026-10-10';
+  tenant.monthlyRent = 1000;
+  tenant.rentDueDate = '25';
+
+  assert.deepEqual(getUnsettledRentMonths(tenant, [], new Date('2026-11-21T12:00:00.000Z')), [
+    { month: '2026-10', amount: 1000 }
+  ]);
 });
 
 test('garbage payment reduces only the optional garbage balance', () => {
