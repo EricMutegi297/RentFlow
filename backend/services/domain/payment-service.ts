@@ -7,6 +7,7 @@ import {
   Landlord,
   MpesaTransaction,
   Payment,
+  SubscriptionPayment,
   Tenant,
   UserRole,
   WaterBill,
@@ -182,6 +183,107 @@ export function applyMpesaCallbackResult(
     transaction.completedAt = completedAt;
   }
   transaction.resultDescription = resultDescription;
+}
+
+function hasConfirmedSubscriptionReceipt(
+  payment: SubscriptionPayment,
+  transaction: MpesaTransaction | null | undefined
+): transaction is MpesaTransaction & { receiptNumber: string } {
+  return Boolean(
+    transaction
+    && transaction.status === 'completed'
+    && transaction.purpose === 'subscription'
+    && transaction.plan === payment.plan
+    && transaction.amount === payment.amount
+    && transaction.receiptNumber
+    && !transaction.receiptNumber.startsWith('MPESA-')
+  );
+}
+
+type ReconciliationResult = {
+  reconciled: boolean;
+  patch: PaymentPatch;
+};
+
+async function mongoReconcileCompletedSubscription(landlordId: string): Promise<ReconciliationResult> {
+  const session = await mongoose.startSession();
+  let result: ReconciliationResult = { reconciled: false, patch: {} };
+  try {
+    await session.withTransaction(async () => {
+      result = { reconciled: false, patch: {} };
+      const pendingPayments = await SubscriptionPaymentModel.find(
+        { landlordId, status: 'pending' },
+        { _id: 0 }
+      ).sort({ createdAt: -1 }).session(session).lean<SubscriptionPayment[]>().exec();
+
+      for (const payment of pendingPayments) {
+        const transaction = await MpesaTransactionModel.findOne(
+          { id: payment.transactionId, landlordId, status: 'completed' },
+          { _id: 0 }
+        ).session(session).lean<MpesaTransaction>().exec();
+        if (!hasConfirmedSubscriptionReceipt(payment, transaction)) continue;
+
+        const claimed = await SubscriptionPaymentModel.updateOne(
+          { id: payment.id, status: 'pending' },
+          { $set: { status: 'completed' } },
+          { session }
+        ).exec();
+        if (claimed.modifiedCount !== 1) continue;
+
+        const [landlord, invoice] = await Promise.all([
+          LandlordModel.findOne({ id: landlordId }, { _id: 0 }).session(session).lean<Landlord>().exec(),
+          SubscriptionInvoiceModel.findOne({ id: payment.invoiceId, landlordId }, { _id: 0 }).session(session).lean().exec()
+        ]);
+        if (!landlord || !invoice) {
+          throw new Error('The confirmed subscription payment is missing its landlord or invoice.');
+        }
+
+        const db = {
+          superAdmins: [],
+          landlords: [landlord],
+          coOwners: [],
+          properties: [],
+          tenants: [],
+          caretakers: [],
+          payments: [],
+          ledgerEntries: [],
+          tenantInvoices: [],
+          waterBills: [],
+          garbageBills: [],
+          maintenanceIssues: [],
+          notices: [],
+          waterMeterReadings: [],
+          auditLogs: [],
+          mpesaTransactions: [transaction],
+          subscriptionPayments: [payment],
+          subscriptionInvoices: [invoice]
+        } satisfies DatabaseShape;
+        const retryableTransaction = { ...transaction, status: 'pending' as const };
+        applyMpesaCallbackResult(
+          db,
+          retryableTransaction,
+          transaction.receiptNumber,
+          transaction.resultDescription || 'Confirmed M-Pesa subscription payment recovered.',
+          true,
+          transaction.completedAt || new Date().toISOString()
+        );
+
+        await Promise.all([
+          saveById(LandlordModel, landlord, session),
+          saveById(SubscriptionPaymentModel, payment, session),
+          saveById(SubscriptionInvoiceModel, invoice, session)
+        ]);
+        result = {
+          reconciled: true,
+          patch: { landlords: [landlord], subscriptionPayments: [payment], subscriptionInvoices: [invoice] }
+        };
+        break;
+      }
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
 }
 
 async function mongoCompleteMpesa(
@@ -588,6 +690,44 @@ export class PaymentService {
       };
       this.localStore.write(db);
       return { value: { transaction, payments: newPayments }, patch, processed: true };
+    });
+  }
+
+  async reconcileCompletedSubscription(landlordId: string) {
+    if (this.mongoIsConnected()) {
+      const result = await mongoReconcileCompletedSubscription(landlordId);
+      if (result.reconciled) mergeCachedDbPatch(result.patch);
+      return result.reconciled;
+    }
+
+    return this.serializeLocal(() => {
+      const db = this.localStore.read();
+      const pendingPayments = db.subscriptionPayments
+        .filter((payment) => payment.landlordId === landlordId && payment.status === 'pending')
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+      for (const payment of pendingPayments) {
+        const transaction = db.mpesaTransactions.find((item) => item.id === payment.transactionId);
+        if (!hasConfirmedSubscriptionReceipt(payment, transaction)) continue;
+        if (!db.landlords.some((landlord) => landlord.id === landlordId)) {
+          throw new Error('The confirmed subscription payment is missing its landlord.');
+        }
+        if (!db.subscriptionInvoices.some((invoice) => invoice.id === payment.invoiceId && invoice.landlordId === landlordId)) {
+          throw new Error('The confirmed subscription payment is missing its invoice.');
+        }
+
+        applyMpesaCallbackResult(
+          db,
+          { ...transaction, status: 'pending' },
+          transaction.receiptNumber,
+          transaction.resultDescription || 'Confirmed M-Pesa subscription payment recovered.',
+          true,
+          transaction.completedAt || new Date().toISOString()
+        );
+        this.localStore.write(db);
+        return true;
+      }
+      return false;
     });
   }
 }
