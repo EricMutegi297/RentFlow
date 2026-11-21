@@ -103,6 +103,18 @@ test('tenant invoices total monthly charges and add ledger debits', () => {
   assert.equal(invoice.lines.length, 3);
   assert.equal(db.ledgerEntries?.filter((entry) => entry.invoiceId === invoice.id).length, 3);
   assert.equal(db.tenantInvoices?.[0].status, 'issued');
+  assert.equal(db.tenants[0].balance, 40000);
+});
+
+test('first-month invoice does not duplicate the opening rent balance', () => {
+  const db = database();
+  createTenantInvoice(db, {
+    landlordId: 'landlord_1',
+    tenantId: 'tenant_1',
+    month: '2026-01',
+    dueDate: '2026-01-05'
+  });
+  assert.equal(db.tenants[0].balance, 20000);
 });
 
 test('garbage payment reduces only the optional garbage balance', () => {
