@@ -542,21 +542,28 @@ export function buildPlatformWorkspace(db: DatabaseShape, actor: { id: string; n
           openMaintenance: db.maintenanceIssues.filter((issue) => issue.status !== 'resolved').length
         },
         landlords: db.landlords.map((landlord) => {
-          const landlordProperties = db.properties.filter((property) => property.landlordId === landlord.id);
-          const subscriptionPricing = calculateSubscriptionPricing(landlordProperties);
+          const properties = db.properties.filter((property) => property.landlordId === landlord.id);
+          const pricing = calculateSubscriptionPricing(properties);
           return {
             id: landlord.id,
             name: landlord.name,
             email: landlord.email,
             username: landlord.username,
             plan: landlord.plan,
-            subscriptionTiers: subscriptionPricing.properties.map((property) => property.tier),
             subscriptionStatus: landlord.subscriptionStatus,
             accountStatus: landlord.accountStatus || 'active',
             createdAt: landlord.createdAt,
-            properties: landlordProperties.length,
+            properties: properties.length,
             tenants: activeTenants.filter((tenant) => tenant.landlordId === landlord.id).length,
-            units: landlordProperties.reduce((sum, property) => sum + property.units.length, 0)
+            units: properties.reduce((sum, property) => sum + property.units.length, 0),
+            subscriptionPricing: {
+              properties: pricing.properties,
+              subtotal: pricing.subtotal,
+              discountPercent: pricing.discountPercent,
+              discountAmount: pricing.discountAmount,
+              total: pricing.total,
+              requiresEnterpriseQuote: pricing.requiresEnterpriseQuote
+            }
           };
         }),
         subscriptionPayments: db.subscriptionPayments.map((payment) => ({

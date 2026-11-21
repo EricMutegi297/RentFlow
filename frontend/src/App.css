@@ -269,8 +269,8 @@ input:disabled, select:disabled, textarea:disabled, button:disabled { opacity: .
 .platform-table tbody tr { transition: background .15s ease; }
 .platform-table tbody tr:hover { background: #fafbfc; }
 .platform-table tbody tr:last-child td { border-bottom: 0; }
-.platform-landlord-table { min-width: 1080px; }
-.platform-landlord-table th:nth-child(6), .platform-landlord-table th:nth-child(7), .platform-landlord-table th:nth-child(8), .platform-count-cell { width: 74px; text-align: center !important; font-variant-numeric: tabular-nums; }
+.platform-landlord-table { min-width: 1260px; }
+.platform-landlord-table th:nth-child(7), .platform-landlord-table th:nth-child(8), .platform-landlord-table th:nth-child(9), .platform-count-cell { width: 76px; text-align: center !important; font-variant-numeric: tabular-nums; }
 .platform-landlord-table th:last-child { width: 126px; }
 .platform-landlord-cell { min-width: 175px; }
 .platform-landlord-cell strong { display: block; color: #101828; font-size: .85rem; }
@@ -279,14 +279,17 @@ input:disabled, select:disabled, textarea:disabled, button:disabled { opacity: .
 .plan-tier-badge { display: inline-flex; align-items: center; min-height: 24px; padding: 3px 9px; border: 1px solid transparent; border-radius: 999px; font-size: .72rem; font-weight: 750; line-height: 1.2; white-space: nowrap; }
 .plan-tier-badge.tier-free-trial { border-color: #d9d6fe; background: #f4f3ff; color: #5925dc; }
 .plan-tier-badge.tier-free { border-color: #eaecf0; background: #f9fafb; color: #475467; }
-.plan-tier-badge.tier-basic { border-color: #a6f4c5; background: #ecfdf3; color: #067647; }
+.plan-tier-badge.tier-basic { border-color: #abefc6; background: #ecfdf3; color: #067647; }
 .plan-tier-badge.tier-standard { border-color: #b2ddff; background: #eff8ff; color: #175cd3; }
 .plan-tier-badge.tier-premium { border-color: #e9d7fe; background: #f9f5ff; color: #6941c6; }
 .plan-tier-badge.tier-enterprise { border-color: #d0d5dd; background: #f2f4f7; color: #344054; }
+.plan-tier-badge.tier-unknown { border-color: #eaecf0; background: #f9fafb; color: #667085; }
+.platform-plan-caption { display: block; margin-top: 5px; color: #667085; font-size: .72rem; }
 .platform-payment-plan { display: grid; justify-items: start; gap: 4px; }
-.platform-payment-plan small { color: #667085; font-size: .72rem; }
+.platform-payment-plan small, .platform-amount-cell small { display: block; margin-top: 4px; color: #667085; font-size: .72rem; }
 .platform-date-cell { white-space: nowrap; }
 .platform-amount-cell { color: #101828 !important; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.platform-amount-cell strong { display: block; }
 .platform-empty-cell { height: 96px; color: #667085 !important; text-align: center !important; }
 .platform-subscriptions-panel .section-heading { align-items: center; }
 .platform-payment-metrics { margin-bottom: 18px; }
