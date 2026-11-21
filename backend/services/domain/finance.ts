@@ -1,5 +1,6 @@
 import {
   DatabaseShape,
+  GarbageBill,
   MpesaTransaction,
   CardPaymentTransaction,
   Payment,
@@ -7,6 +8,7 @@ import {
   SubscriptionPlan,
   SubscriptionInvoice,
   SubscriptionPayment,
+  UserRole,
   createId,
   createReceiptNumber
 } from '../../models/store';
@@ -14,14 +16,40 @@ import { addDays, planDurationDays } from '../../utils/trial';
 
 export type UnsettledRentMonth = { month: string; amount: number };
 
+function parseDateOnly(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : null;
+}
+
+export function calculateRentChargeForMonth(
+  tenant: DatabaseShape['tenants'][number],
+  month: string
+) {
+  const rent = Number(tenant.monthlyRent);
+  const leaseStart = parseDateOnly(tenant.leaseStart);
+  const monthParts = /^(\d{4})-(\d{2})$/.exec(month);
+  if (!Number.isFinite(rent) || rent <= 0 || !leaseStart || !monthParts) return 0;
+
+  const year = Number(monthParts[1]);
+  const monthNumber = Number(monthParts[2]);
+  if (monthNumber < 1 || monthNumber > 12) return 0;
+  const leaseMonth = tenant.leaseStart.slice(0, 7);
+  if (month < leaseMonth) return 0;
+  if (month !== leaseMonth) return Number(rent.toFixed(2));
+
+  const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const chargeableDays = daysInMonth - leaseStart.getUTCDate() + 1;
+  return Number((rent * chargeableDays / daysInMonth).toFixed(2));
+}
+
 export function getUnsettledRentMonths(
   tenant: DatabaseShape['tenants'][number],
   payments: Payment[],
   now = new Date()
 ): UnsettledRentMonth[] {
-  const rent = Number(tenant.monthlyRent);
-  const leaseStart = new Date(`${tenant.leaseStart}T00:00:00.000Z`);
-  if (!Number.isFinite(rent) || rent <= 0 || !Number.isFinite(leaseStart.getTime())) return [];
+  const leaseStart = parseDateOnly(tenant.leaseStart);
+  if (!leaseStart || leaseStart > now) return [];
 
   const dueDay = Math.min(28, Math.max(1, Number(tenant.rentDueDate) || 5));
   const start = new Date(Date.UTC(leaseStart.getUTCFullYear(), leaseStart.getUTCMonth(), 1));
@@ -42,9 +70,11 @@ export function getUnsettledRentMonths(
     if (!firstMonth && dueDate > now) continue;
     if (vacatedAt && (firstMonth ? leaseStart : dueDate) > vacatedAt) continue;
 
-    const paid = Math.min(rent, credit);
+    const rentDue = calculateRentChargeForMonth(tenant, month);
+    if (rentDue <= 0) continue;
+    const paid = Math.min(rentDue, credit);
     credit = Number((credit - paid).toFixed(2));
-    const outstanding = Number((rent - paid).toFixed(2));
+    const outstanding = Number((rentDue - paid).toFixed(2));
     if (outstanding > 0) months.push({ month, amount: outstanding });
   }
   return months;
@@ -164,18 +194,35 @@ export function createCompletedPayment(
   }
   db.payments.push(payment);
   const invoices = db.tenantInvoices || [];
+  const invoiceCategoryBalance = (invoiceId: string, category: Payment['category']) => {
+    const invoice = invoices.find((item) => item.id === invoiceId);
+    if (!invoice) return 0;
+    const charged = invoice.lines
+      .filter((line) => line.category === category)
+      .reduce((sum, line) => sum + line.amount, 0);
+    const paid = db.payments
+      .filter((item) => item.invoiceId === invoiceId && item.category === category && item.status !== 'failed')
+      .reduce((sum, item) => sum + item.amount, 0);
+    return Math.max(0, charged - paid);
+  };
   const invoice = input.invoiceId
     ? invoices.find((item) => item.id === input.invoiceId && item.tenantId === tenant.id && item.status !== 'void')
     : invoices
       .filter((item) => item.tenantId === tenant.id && item.status !== 'void' && item.status !== 'paid')
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-      .find((item) => item.lines.some((line) => line.category === input.category));
+      .find((item) => invoiceCategoryBalance(item.id, input.category) > 0);
   if (invoice) {
     payment.invoiceId = invoice.id;
-    const linkedPayments = db.payments
-      .filter((item) => item.invoiceId === invoice.id && item.status !== 'failed')
-      .reduce((sum, item) => sum + item.amount, 0);
-    invoice.amountPaid = Number(Math.min(invoice.total, linkedPayments).toFixed(2));
+    const categories = new Set(invoice.lines.map((line) => line.category));
+    invoice.amountPaid = Number(Array.from(categories).reduce((sum, category) => {
+      const categoryTotal = invoice.lines
+        .filter((line) => line.category === category)
+        .reduce((categorySum, line) => categorySum + line.amount, 0);
+      const categoryPaid = db.payments
+        .filter((item) => item.invoiceId === invoice.id && item.category === category && item.status !== 'failed')
+        .reduce((categorySum, item) => categorySum + item.amount, 0);
+      return sum + Math.min(categoryTotal, categoryPaid);
+    }, 0).toFixed(2));
     invoice.balanceDue = Number(Math.max(0, invoice.total - invoice.amountPaid).toFixed(2));
     invoice.status = invoice.balanceDue === 0
       ? 'paid'
@@ -208,16 +255,69 @@ export function createCompletedPayment(
 
 export function createTenantInvoice(
   db: DatabaseShape,
-  input: { landlordId: string; tenantId: string; month: string; dueDate: string }
+  input: {
+    landlordId: string;
+    tenantId: string;
+    month: string;
+    dueDate: string;
+    updatedByRole?: UserRole;
+    updatedByName?: string;
+  }
 ) {
   const tenant = db.tenants.find((item) => item.id === input.tenantId && item.landlordId === input.landlordId);
   if (!tenant) throw new Error('Tenant was not found for this invoice.');
-  const property = db.properties.find((item) => item.id === tenant.propertyId && item.landlordId === input.landlordId);
+  const moveInMonth = input.month === tenant.leaseStart.slice(0, 7);
+  if (!moveInMonth && !db.garbageBills.some((bill) => bill.tenantId === tenant.id && bill.month === input.month)) {
+    const property = db.properties.find((item) => item.id === tenant.propertyId && item.landlordId === input.landlordId);
+    const unit = property?.units.find((item) => item.id === tenant.unitId);
+    const garbageFee = Number(property?.garbageFee ?? unit?.garbageFee ?? 0);
+    if (garbageFee > 0) {
+      const createdAt = new Date().toISOString();
+      const bill: GarbageBill = {
+        id: createId('garbage'),
+        landlordId: input.landlordId,
+        tenantId: tenant.id,
+        propertyId: tenant.propertyId,
+        unitId: tenant.unitId,
+        month: input.month,
+        amount: garbageFee,
+        amountPaid: 0,
+        status: 'pending',
+        updatedByRole: input.updatedByRole || 'landlord',
+        updatedByName: input.updatedByName || 'Nyumbara automated billing',
+        createdAt
+      };
+      db.garbageBills.push(bill);
+      tenant.garbageBalance = Number((Number(tenant.garbageBalance || 0) + garbageFee).toFixed(2));
+      db.ledgerEntries ||= [];
+      db.ledgerEntries.push({
+        id: createId('ledger'),
+        landlordId: input.landlordId,
+        tenantId: tenant.id,
+        type: 'charge',
+        category: 'garbage',
+        description: `Garbage - ${input.month}`,
+        debit: garbageFee,
+        credit: 0,
+        occurredAt: createdAt,
+        createdAt
+      });
+    }
+  }
+  const waterAmount = db.waterBills
+    .filter((bill) => bill.tenantId === tenant.id && bill.month === input.month)
+    .reduce((sum, bill) => sum + Math.max(0, bill.amount - Number(bill.amountPaid || 0)), 0);
+  const garbageAmount = db.garbageBills
+    .filter((bill) => bill.tenantId === tenant.id && bill.month === input.month)
+    .reduce((sum, bill) => sum + Math.max(0, bill.amount - Number(bill.amountPaid || 0)), 0);
   const lines = [
-    { category: 'rent' as const, description: `Rent - ${input.month}`, amount: Number(tenant.monthlyRent || 0) },
-    { category: 'water' as const, description: `Water - ${input.month}`, amount: Number(tenant.waterBalance || 0) },
-    { category: 'garbage' as const, description: `Garbage - ${input.month}`, amount: Number(tenant.garbageBalance || 0) },
-    { category: 'agreement' as const, description: 'Outstanding tenancy agreement fee', amount: Number(tenant.agreementFeeBalance || 0) }
+    { category: 'rent' as const, description: `Rent - ${input.month}`, amount: calculateRentChargeForMonth(tenant, input.month) },
+    { category: 'water' as const, description: `Water - ${input.month}`, amount: Number(waterAmount.toFixed(2)) },
+    { category: 'garbage' as const, description: `Garbage - ${input.month}`, amount: Number(garbageAmount.toFixed(2)) },
+    ...(moveInMonth ? [
+      { category: 'deposit' as const, description: 'Tenancy deposit', amount: Number(tenant.depositBalance || 0) },
+      { category: 'agreement' as const, description: 'Tenancy agreement fee', amount: Number(tenant.agreementFeeBalance || 0) }
+    ] : [])
   ].filter((line) => line.amount > 0);
   const total = Number(lines.reduce((sum, line) => sum + line.amount, 0).toFixed(2));
   const invoice = {
@@ -240,7 +340,7 @@ export function createTenantInvoice(
   db.ledgerEntries ||= [];
   const ledgerEntries = db.ledgerEntries;
   db.tenantInvoices.push(invoice);
-  lines.filter((line) => line.category !== 'agreement').forEach((line) => ledgerEntries.push({
+  lines.filter((line) => line.category === 'rent' || line.category === 'deposit' || line.category === 'agreement').forEach((line) => ledgerEntries.push({
     id: createId('ledger'),
     landlordId: input.landlordId,
     tenantId: tenant.id,

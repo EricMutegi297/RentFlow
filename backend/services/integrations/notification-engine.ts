@@ -23,7 +23,13 @@ function daysBetween(from: Date, to: Date) {
 }
 
 function tenantBalance(tenant: Tenant) {
-  return Number(Math.max(0, tenant.balance + (tenant.waterBalance || 0) + (tenant.garbageBalance || 0)).toFixed(2));
+  return Number([
+    tenant.balance,
+    tenant.depositBalance,
+    tenant.agreementFeeBalance,
+    tenant.waterBalance,
+    tenant.garbageBalance
+  ].reduce<number>((sum, amount) => sum + Math.max(0, Number(amount || 0)), 0).toFixed(2));
 }
 
 function addNotification(db: DatabaseShape, tenant: Tenant, input: Pick<Notice, 'title' | 'message' | 'notificationType'> & { eventKey: string }) {
@@ -61,6 +67,8 @@ export function generateAutomatedNotifications(db: DatabaseShape, now = new Date
   let skipped = 0;
   const today = dateKey(now);
   db.tenants.filter((tenant) => tenant.status !== 'vacated').forEach((tenant) => {
+    const leaseStart = new Date(`${tenant.leaseStart}T00:00:00.000Z`);
+    const leaseHasStarted = Number.isFinite(leaseStart.getTime()) && leaseStart <= now;
     const dueDay = Math.min(Math.max(Number(tenant.rentDueDate) || 5, 1), 28);
     let dueDate = dateAtUtc(now, dueDay);
     let dueDays = daysBetween(now, dueDate);
@@ -70,27 +78,27 @@ export function generateAutomatedNotifications(db: DatabaseShape, now = new Date
     }
     const balance = tenantBalance(tenant);
     const candidates: Array<Pick<Notice, 'title' | 'message' | 'notificationType'> & { eventKey: string }> = [];
-    if (dueDays === 7 && balance > 0) {
+    if (leaseHasStarted && dueDays === 7 && balance > 0) {
       candidates.push({
         eventKey: `rent-due-7:${tenant.id}:${today}`,
         notificationType: 'rent-due',
-        title: 'Rent due in 7 days',
-        message: `Your rent is due in 7 days. Current outstanding balance: KES ${balance.toLocaleString('en-KE')}.`
+        title: 'Payment due in 7 days',
+        message: `Your payment is due in 7 days. Current outstanding balance: KES ${balance.toLocaleString('en-KE')}.`
       });
     }
-    if (dueDays === 0 && balance > 0) {
+    if (leaseHasStarted && dueDays === 0 && balance > 0) {
       candidates.push({
         eventKey: `rent-due-today:${tenant.id}:${today}`,
         notificationType: 'rent-due',
-        title: 'Rent is due today',
-        message: `Your rent of KES ${Number(tenant.monthlyRent).toLocaleString('en-KE')} is due today.`
+        title: 'Payment is due today',
+        message: `Your current outstanding balance of KES ${balance.toLocaleString('en-KE')} is due today.`
       });
     }
-    if (dueDays === -3 && balance > 0) {
+    if (leaseHasStarted && dueDays === -3 && balance > 0) {
       candidates.push({
         eventKey: `rent-overdue-3:${tenant.id}:${today}`,
         notificationType: 'rent-overdue',
-        title: 'Rent payment overdue',
+        title: 'Payment overdue',
         message: `Your Nyumbara account has an outstanding balance of KES ${balance.toLocaleString('en-KE')}.`
       });
     }

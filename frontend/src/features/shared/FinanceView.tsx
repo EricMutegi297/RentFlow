@@ -157,7 +157,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload, onRefresh
     </div>}
     <section className="metrics-grid compact">
       <div className="metric"><span>Collected this month</span><strong>{currency.format(workspace.summary.monthlyCollection)}</strong></div>
-      <div className="metric"><span>Rent outstanding</span><strong>{currency.format(workspace.summary.arrears)}</strong></div>
+      <div className="metric"><span>Rent outstanding</span><strong>{currency.format(workspace.summary.rentOutstanding)}</strong></div>
       <div className="metric"><span>Water outstanding</span><strong>{currency.format(workspace.summary.waterOutstanding)}</strong></div>
       <div className="metric"><span>Garbage outstanding</span><strong>{currency.format(workspace.summary.garbageOutstanding)}</strong></div>
       <div className="metric"><span>Deposit outstanding</span><strong>{currency.format(activeTenants.reduce((sum, tenant) => sum + Number(tenant.depositBalance || 0), 0))}</strong></div>
@@ -209,7 +209,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload, onRefresh
       </div><div className="form-actions"><button className="secondary-button" disabled={locked || !garbage.tenantId} onClick={() => void onAction('/garbage-bills', garbage)}><Trash2 size={17} /> Post garbage fee</button></div></div>
     </section>}
 
-    {!tenantUser && <section className="panel form-panel"><SectionHeading title="Issue tenant invoice" description="Create one monthly invoice containing rent, water and garbage charges." /><div className="form-grid three-columns">
+    {!tenantUser && <section className="panel form-panel"><SectionHeading title="Issue tenant invoice" description="Create an invoice for rent, water bills posted for that month, and the configured garbage fee. Move-in invoices also include deposit and agreement charges." /><div className="form-grid three-columns">
       <label><span>Tenant</span><select value={invoice.tenantId} onChange={(event) => setInvoice({ ...invoice, tenantId: event.target.value })}><option value="">Select tenant</option>{activeTenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.fullName}</option>)}</select></label>
       <label><span>Billing month</span><input type="month" value={invoice.month} onChange={(event) => setInvoice({ ...invoice, month: event.target.value, dueDate: `${event.target.value}-05` })} /></label>
       <label><span>Due date</span><input type="date" value={invoice.dueDate} onChange={(event) => setInvoice({ ...invoice, dueDate: event.target.value })} /></label>

@@ -28,6 +28,7 @@ function createTestDatabase(): DatabaseShape {
       landlordId,
       name: 'Assigned property',
       location: 'Nairobi',
+      agreementFee: 2500,
       caretakerId: 'caretaker-import-test',
       createdAt: '2026-01-01T00:00:00.000Z',
       units: [
@@ -127,7 +128,7 @@ test('caretaker tenant import persists valid rows and reports occupied, duplicat
       },
       body: JSON.stringify({
         rows: [
-          { propertyId: 'property-assigned', unitId: 'unit-available', firstName: 'Jane', lastName: 'Doe', username: 'janedoe', idNumber: 'NEW-ID', phone: '0711111111', email: 'jane@example.test', monthlyRent: '25000' },
+          { propertyId: 'property-assigned', unitId: 'unit-available', firstName: 'Jane', lastName: 'Doe', username: 'janedoe', idNumber: 'NEW-ID', phone: '0711111111', email: 'jane@example.test', monthlyRent: '25000', depositAmount: '10000', leaseStart: '2026-11-15' },
           { propertyId: 'property-assigned', unitId: 'unit-occupied', firstName: 'Occupied', lastName: 'Tenant', username: 'occupied', idNumber: 'OCCUPIED-ID', phone: '0722222222', email: 'occupied@example.test', monthlyRent: '25000' },
           { propertyId: 'property-assigned', unitId: 'unit-duplicate-email', firstName: 'Duplicate', lastName: 'Email', username: 'duplicate-email', idNumber: 'DUPLICATE-EMAIL-ID', phone: '0733333333', email: 'existing@example.test', monthlyRent: '25000' },
           { propertyId: 'property-assigned', unitId: 'unit-duplicate-id', firstName: 'Duplicate', lastName: 'ID', username: 'duplicate-id', idNumber: 'EXISTING-ID', phone: '0744444444', email: 'duplicate-id@example.test', monthlyRent: '25000' },
@@ -153,6 +154,12 @@ test('caretaker tenant import persists valid rows and reports occupied, duplicat
     const persistedDb = readDb();
     assert.ok(persistedDb.tenants.some((tenant) => tenant.email === 'jane@example.test'));
     assert.equal(persistedDb.properties.find((property) => property.id === 'property-assigned')?.units.find((unit) => unit.id === 'unit-available')?.occupied, true);
+    const invoice = persistedDb.tenantInvoices?.find((item) => item.tenantId === persistedDb.tenants.find((tenant) => tenant.email === 'jane@example.test')?.id);
+    assert.ok(invoice);
+    assert.equal(invoice?.dueDate, '2026-11-15');
+    assert.equal(invoice?.lines.find((line) => line.category === 'rent')?.amount, 13333.33);
+    assert.equal(invoice?.lines.find((line) => line.category === 'deposit')?.amount, 10000);
+    assert.equal(invoice?.lines.find((line) => line.category === 'agreement')?.amount, 2500);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await writeDbAndWait(originalDb);

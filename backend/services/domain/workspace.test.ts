@@ -187,6 +187,33 @@ test('co-owner workspace excludes properties outside the co-ownership assignment
   assert.equal('loginOtpHash' in (workspace.properties[0].coOwners?.[0] || {}), false);
 });
 
+test('workspace arrears include rent, deposit, agreement, water, and garbage balances', () => {
+  const db = database();
+  const tenant = db.tenants[0];
+  const now = new Date();
+  tenant.leaseStart = `${now.toISOString().slice(0, 7)}-01`;
+  tenant.rentDueDate = '1';
+  tenant.depositBalance = 50;
+  tenant.agreementFeeBalance = 10;
+  tenant.waterBalance = 30;
+  tenant.garbageBalance = 40;
+  db.tenants = [tenant];
+  db.payments = [];
+  const landlordActor: Actor = {
+    id: landlord.id,
+    name: landlord.name,
+    role: 'landlord',
+    landlordId: landlord.id
+  };
+
+  const workspace = buildWorkspace(db, landlord, landlordActor);
+
+  assert.ok('rentOutstanding' in workspace.summary);
+  if (!('rentOutstanding' in workspace.summary)) return;
+  assert.equal(workspace.summary.rentOutstanding, 1000);
+  assert.equal(workspace.summary.arrears, 1130);
+});
+
 test('expired workspace actors can only access subscription renewal, not other routes', () => {
   const context = {
     db: database(),

@@ -27,7 +27,7 @@ async function main() {
     db.tenantInvoices ||= [];
     const created: string[] = [];
     db.tenants
-      .filter((tenant) => tenant.status !== 'vacated')
+      .filter((tenant) => tenant.status !== 'vacated' && tenant.leaseStart.slice(0, 7) <= month)
       .forEach((tenant) => {
         const exists = db.tenantInvoices?.some((invoice) =>
           invoice.landlordId === tenant.landlordId &&

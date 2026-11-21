@@ -15,8 +15,16 @@ import {
 } from '../services/domain/workspace';
 import { email, nonEmpty, optionalMoney, validationMessage } from '../services/domain/validation';
 import { sendTenantInvitation } from '../services/integrations/email';
+import { calculateRentChargeForMonth, createTenantInvoice } from '../services/domain/finance';
 
 const router = Router({ mergeParams: true });
+
+function isValidDateOnly(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 const tenantSchema = z.object({
   propertyId: nonEmpty,
   unitId: nonEmpty,
@@ -29,7 +37,7 @@ const tenantSchema = z.object({
   email: z.union([email, z.literal('')]).optional().default(''),
   password: z.string().optional(),
   rentDueDate: z.coerce.number().int().min(1).max(28).transform(String).optional().default('5'),
-  leaseStart: z.string().optional().default(() => new Date().toISOString().slice(0, 10)),
+  leaseStart: z.string().refine(isValidDateOnly, 'Lease start must be a valid date in YYYY-MM-DD format.').optional().default(() => new Date().toISOString().slice(0, 10)),
   leaseEnd: z.string().optional().default(''),
   monthlyRent: z.coerce.number().positive('Monthly rent must be greater than zero.'),
   depositAmount: optionalMoney.default(0),
@@ -81,7 +89,7 @@ function createTenantRecord(
     leaseEnd: data.leaseEnd,
     leaseDocumentUrl: data.leaseDocumentUrl,
     monthlyRent: data.monthlyRent,
-    balance: data.monthlyRent,
+    balance: 0,
     waterBalance: 0,
     waterFirstBillingExempt: true,
     garbageBalance: 0,
@@ -99,26 +107,19 @@ function createTenantRecord(
   const invitationToken = crypto.randomBytes(32).toString('hex');
   tenant.invitationTokenHash = hashInvitationToken(invitationToken);
   tenant.invitationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  tenant.balance = calculateRentChargeForMonth(tenant, tenant.leaseStart.slice(0, 7));
   unit.occupied = true;
   unit.tenantId = tenant.id;
   unit.monthlyRent = tenant.monthlyRent;
   context.db.tenants.push(tenant);
-  if (tenant.agreementFeeBalance) {
-    context.db.ledgerEntries ||= [];
-    const now = new Date().toISOString();
-    context.db.ledgerEntries.push({
-      id: createId('ledger'),
-      landlordId: context.landlord.id,
-      tenantId: tenant.id,
-      type: 'charge',
-      category: 'agreement',
-      description: 'One-time tenancy agreement fee',
-      debit: tenant.agreementFeeBalance,
-      credit: 0,
-      occurredAt: now,
-      createdAt: now
-    });
-  }
+  createTenantInvoice(context.db, {
+    landlordId: context.landlord.id,
+    tenantId: tenant.id,
+    month: tenant.leaseStart.slice(0, 7),
+    dueDate: tenant.leaseStart,
+    updatedByRole: context.actor.role,
+    updatedByName: context.actor.name
+  });
   recordAudit(context.db, context.actor, 'created', 'tenant', tenant.id, `${tenant.fullName} / ${property.name} ${unit.name}`);
   return { tenant, invitationToken };
 }
