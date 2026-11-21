@@ -56,6 +56,7 @@ function createWorkspace(
       totalIncome: 0,
       monthlyCollection: 0,
       arrears: 0,
+      rentOutstanding: 0,
       waterOutstanding: 0,
       garbageOutstanding: 0,
       openMaintenance: 0,

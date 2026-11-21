@@ -20,9 +20,14 @@ function database(): DatabaseShape {
 
 test('notification engine creates due, overdue and lease reminders at the correct times', () => {
   const db = database();
+  db.tenants[0].depositBalance = 2000;
+  db.tenants[0].agreementFeeBalance = 1000;
+  db.tenants[0].waterBalance = 300;
+  db.tenants[0].garbageBalance = 400;
   const result = generateAutomatedNotifications(db, new Date('2026-09-28T08:00:00.000Z'));
   assert.equal(result.created.length, 1);
   assert.equal(result.created[0].notificationType, 'rent-due');
+  assert.match(result.created[0].message, /38,700/);
 
   const overdueDb = database();
   const overdue = generateAutomatedNotifications(overdueDb, new Date('2026-09-08T08:00:00.000Z'));

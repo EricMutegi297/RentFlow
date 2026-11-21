@@ -434,7 +434,13 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
       caretakers: caretakers.length,
       totalIncome: completedPayments.reduce((sum, payment) => sum + payment.amount, 0),
       monthlyCollection: completedPayments.filter((payment) => payment.createdAt.startsWith(currentMonth)).reduce((sum, payment) => sum + payment.amount, 0),
-      arrears: tenants.filter((tenant) => tenant.status !== 'vacated').reduce((sum, tenant) => sum + Math.max(tenant.balance, 0), 0),
+      arrears: tenants.filter((tenant) => tenant.status !== 'vacated').reduce((sum, tenant) =>
+        sum + Math.max(0, Number(tenant.balance || 0))
+          + Math.max(0, Number(tenant.depositBalance || 0))
+          + Math.max(0, Number(tenant.agreementFeeBalance || 0))
+          + Math.max(0, Number(tenant.waterBalance || 0))
+          + Math.max(0, Number(tenant.garbageBalance || 0)), 0),
+      rentOutstanding: tenants.filter((tenant) => tenant.status !== 'vacated').reduce((sum, tenant) => sum + Math.max(Number(tenant.balance || 0), 0), 0),
       waterOutstanding: tenants.filter((tenant) => tenant.status !== 'vacated').reduce((sum, tenant) => sum + Math.max(tenant.waterBalance || 0, 0), 0),
       garbageOutstanding: tenants.filter((tenant) => tenant.status !== 'vacated').reduce((sum, tenant) => sum + Math.max(tenant.garbageBalance || 0, 0), 0),
       openMaintenance: maintenanceIssues.filter((issue) => issue.status !== 'resolved').length,

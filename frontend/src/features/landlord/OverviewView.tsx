@@ -8,6 +8,16 @@ import type { DownloadAction, Workspace, WorkspaceAction } from '../../types'
 const pageLoadedAt = Date.now()
 type OverviewDestination = 'finance' | 'properties' | 'leases' | 'operations'
 
+function tenantAmountDue(tenant: Workspace['tenants'][number]) {
+  return [
+    tenant.balance,
+    tenant.depositBalance,
+    tenant.agreementFeeBalance,
+    tenant.waterBalance,
+    tenant.garbageBalance
+  ].reduce<number>((sum, amount) => sum + Math.max(0, Number(amount || 0)), 0)
+}
+
 export function OverviewView({ workspace, onAction, onNavigate }: { workspace: Workspace; onAction: WorkspaceAction; onNavigate: (view: OverviewDestination) => void }) {
   const [phone, setPhone] = useState('')
   const [mpesa, setMpesa] = useState({ shortcode: workspace.landlord.mpesa?.shortcode || '', tillNumber: workspace.landlord.mpesa?.tillNumber || '', consumerKey: '', consumerSecret: '', passkey: '', callbackUrl: '', environment: workspace.landlord.mpesa?.environment || 'sandbox', transactionType: workspace.landlord.mpesa?.transactionType || 'CustomerPayBillOnline', enabled: true })
@@ -19,7 +29,6 @@ export function OverviewView({ workspace, onAction, onNavigate }: { workspace: W
   const operationalActivity = workspace.auditLogs.filter((event) => event.action !== 'signed-in')
   const vacantUnits = Math.max(0, workspace.summary.units - workspace.summary.occupiedUnits)
   const activeTenants = workspace.tenants.filter((tenant) => tenant.status !== 'vacated')
-  const agreementOutstanding = activeTenants.reduce((sum, tenant) => sum + Number(tenant.agreementFeeBalance || 0), 0)
   const expectedMonthlyRent = activeTenants.reduce((sum, tenant) => sum + Number(tenant.monthlyRent || 0), 0)
   const currentMonth = new Date().toISOString().slice(0, 7)
   const previousMonthDate = new Date()
@@ -33,11 +42,11 @@ export function OverviewView({ workspace, onAction, onNavigate }: { workspace: W
     return days >= 0 && days <= 30
   }).length
   const urgentIssues = workspace.maintenanceIssues.filter((issue) => issue.priority === 'urgent' || issue.priority === 'high').length
-  const pendingPayments = activeTenants.filter((tenant) => (tenant.balance + tenant.waterBalance + tenant.garbageBalance + tenant.depositBalance + Number(tenant.agreementFeeBalance || 0)) > 0).length
+  const pendingPayments = activeTenants.filter((tenant) => tenantAmountDue(tenant) > 0).length
   const expenses = workspace.summary.waterOutstanding + workspace.summary.garbageOutstanding + (workspace.summary.openMaintenance * 1200)
   const netIncome = currentCollection - expenses
   const collectionRate = expectedMonthlyRent > 0 ? Math.round((currentCollection / expectedMonthlyRent) * 100) : 0
-  const outstanding = Math.max(expectedMonthlyRent - currentCollection, 0) + workspace.summary.waterOutstanding + workspace.summary.garbageOutstanding + agreementOutstanding
+  const outstanding = activeTenants.reduce<number>((sum, tenant) => sum + tenantAmountDue(tenant), 0)
   const occupancyTrend = Array.from({ length: 6 }, (_, index) => {
     const date = new Date()
     date.setMonth(date.getMonth() - (5 - index))
@@ -223,13 +232,13 @@ export function ReportsView({ workspace, onDownload }: { workspace: Workspace; o
   const completedPayments = workspace.payments.filter((payment) => (payment.status || 'completed') === 'completed')
   const tenantPaymentCount = new Map(activeTenants.map((tenant) => [tenant.id, completedPayments.filter((payment) => payment.tenantId === tenant.id).length]))
   const filteredReportTenants = activeTenants.filter((tenant) => {
-    const total = tenant.balance + tenant.waterBalance + tenant.garbageBalance + tenant.depositBalance
+    const total = tenantAmountDue(tenant)
     const matchesSearch = `${tenant.fullName} ${tenant.email} ${tenant.phone}`.toLowerCase().includes(reportSearch.toLowerCase().trim())
     const matchesFilter = reportFilter === 'all' || (reportFilter === 'arrears' && total > 0) || (reportFilter === 'punctual' && total <= 0)
     return matchesSearch && matchesFilter
   })
   const punctualTenants = [...activeTenants].sort((a, b) => {
-    const balanceDifference = (a.balance + a.waterBalance + a.garbageBalance + a.depositBalance) - (b.balance + b.waterBalance + b.garbageBalance + b.depositBalance)
+    const balanceDifference = tenantAmountDue(a) - tenantAmountDue(b)
     return balanceDifference || (tenantPaymentCount.get(b.id) || 0) - (tenantPaymentCount.get(a.id) || 0)
   }).slice(0, 5)
   const monthKeys = Array.from({ length: 6 }, (_, index) => {
@@ -244,12 +253,12 @@ export function ReportsView({ workspace, onDownload }: { workspace: Workspace; o
     amount: completedPayments.filter((payment) => payment.createdAt.startsWith(month)).reduce((sum, payment) => sum + payment.amount, 0)
   }))
   const maxCollection = Math.max(1, ...collections.map((item) => item.amount))
-  const categoryTotals = (['rent', 'deposit', 'water', 'garbage'] as const).map((category) => ({
+  const categoryTotals = (['rent', 'deposit', 'agreement', 'water', 'garbage'] as const).map((category) => ({
     category,
-    label: category === 'garbage' ? 'Garbage' : category[0].toUpperCase() + category.slice(1),
+    label: category === 'garbage' ? 'Garbage' : category === 'agreement' ? 'Agreement fee' : category[0].toUpperCase() + category.slice(1),
     amount: completedPayments.filter((payment) => payment.category === category).reduce((sum, payment) => sum + payment.amount, 0)
   }))
-  const maxBalance = Math.max(1, ...activeTenants.map((tenant) => tenant.balance + tenant.waterBalance + tenant.garbageBalance + tenant.depositBalance))
+  const maxBalance = Math.max(1, ...activeTenants.map(tenantAmountDue))
   const resolvedMaintenance = workspace.maintenanceIssues.filter((issue) => issue.status === 'resolved').length
   const inProgressMaintenance = workspace.maintenanceIssues.filter((issue) => issue.status === 'in-progress').length
   const openMaintenance = workspace.maintenanceIssues.filter((issue) => issue.status === 'open').length
@@ -260,8 +269,8 @@ export function ReportsView({ workspace, onDownload }: { workspace: Workspace; o
     <section className="toolbar-band"><div><span className="eyebrow">Exports and statements</span><h2>Portfolio reporting</h2></div><div className="row-actions">{(workspace.currentUser.role === 'landlord' || workspace.currentUser.role === 'co_owner') && <button className="secondary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/summary.csv`, 'nyumbara-summary.csv')}><FileSpreadsheet size={17} /> Summary CSV</button>}<button className="secondary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/payments.csv`, 'nyumbara-payments.csv')}><FileSpreadsheet size={17} /> Payments CSV</button><button className="secondary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/water.csv`, 'nyumbara-water.csv')}><FileSpreadsheet size={17} /> Water CSV</button><button className="secondary-button" onClick={() => window.print()}><Printer size={17} /> Print</button><button className="primary-button" onClick={() => void onDownload(`/landlords/${workspace.landlord.id}/reports/statement.pdf`, 'nyumbara-statement.pdf')}><Download size={17} /> Download PDF</button></div></section>
     <section className="metrics-grid compact">
       <Metric label="Lifetime collections" value={currency.format(workspace.summary.totalIncome)} detail={`${completedPayments.length} completed payments`} />
-      <Metric label="Collection rate" value={`${paymentRate}%`} detail="Collected vs outstanding rent" />
-      <Metric label="Outstanding balance" value={currency.format(workspace.summary.arrears + workspace.summary.waterOutstanding + workspace.summary.garbageOutstanding)} detail="Rent, water and garbage" />
+      <Metric label="Collection rate" value={`${paymentRate}%`} detail="Collected vs all outstanding charges" />
+      <Metric label="Outstanding balance" value={currency.format(workspace.summary.arrears)} detail="Rent, deposit, agreement and service charges" />
       <Metric label="Occupancy" value={`${workspace.summary.occupancyRate}%`} detail={`${workspace.summary.occupiedUnits} of ${workspace.summary.units} units`} />
     </section>
     <section className="split-grid">
@@ -282,8 +291,8 @@ export function ReportsView({ workspace, onDownload }: { workspace: Workspace; o
         <div className="maintenance-report"><div><span>Open</span><strong>{openMaintenance}</strong><div className="bar-track"><i className="report-bar-color-3" style={{ width: `${workspace.maintenanceIssues.length ? (openMaintenance / workspace.maintenanceIssues.length) * 100 : 0}%` }} /></div></div><div><span>In progress</span><strong>{inProgressMaintenance}</strong><div className="bar-track"><i className="report-bar-color-1" style={{ width: `${workspace.maintenanceIssues.length ? (inProgressMaintenance / workspace.maintenanceIssues.length) * 100 : 0}%` }} /></div></div><div><span>Resolved</span><strong>{resolvedMaintenance}</strong><div className="bar-track"><i className="report-bar-color-2" style={{ width: `${workspace.maintenanceIssues.length ? (resolvedMaintenance / workspace.maintenanceIssues.length) * 100 : 0}%` }} /></div></div></div>
       </div>
     </section>
-    <section className="panel"><SectionHeading title="Tenant receivables" description="Search the portfolio and identify accounts requiring follow-up." /><div className="table-toolbar"><label className="search-field"><Search size={16} /><input placeholder="Search tenant name, phone or email" value={reportSearch} onChange={(event) => setReportSearch(event.target.value)} /></label><select value={reportFilter} onChange={(event) => setReportFilter(event.target.value as typeof reportFilter)}><option value="all">All active tenants</option><option value="arrears">With arrears</option><option value="punctual">Current accounts</option></select></div><div className="bar-chart">{[...filteredReportTenants].sort((a, b) => (b.balance + b.waterBalance + b.garbageBalance + b.depositBalance) - (a.balance + a.waterBalance + a.garbageBalance + a.depositBalance)).map((tenant) => { const total = tenant.balance + tenant.waterBalance + tenant.garbageBalance + tenant.depositBalance; return <div key={tenant.id}><span>{tenant.fullName}</span><div className="bar-track"><i style={{ width: `${(total / maxBalance) * 100}%` }} /></div><strong>{currency.format(total)}</strong></div> })}</div>{filteredReportTenants.length === 0 && <span className="muted">No tenants match this filter.</span>}</section>
-    <section className="panel"><SectionHeading title="Most punctual tenants" description="Current accounts ranked by lowest balance, then completed payment activity." /><div className="table-wrap"><table className="data-table"><thead><tr><th>Rank</th><th>Tenant</th><th>Completed payments</th><th>Current balance</th><th>Standing</th></tr></thead><tbody>{punctualTenants.map((tenant, index) => { const total = tenant.balance + tenant.waterBalance + tenant.garbageBalance + tenant.depositBalance; return <tr key={tenant.id}><td>#{index + 1}</td><td><strong>{tenant.fullName}</strong><small>{propertyName(workspace.properties, tenant.propertyId)}</small></td><td>{tenantPaymentCount.get(tenant.id) || 0}</td><td>{currency.format(total)}</td><td><span className={`status-badge ${total <= 0 ? 'active' : 'trial'}`}>{total <= 0 ? 'Current' : 'Follow up'}</span></td></tr> })}</tbody></table></div></section>
+    <section className="panel"><SectionHeading title="Tenant receivables" description="Search the portfolio and identify accounts requiring follow-up." /><div className="table-toolbar"><label className="search-field"><Search size={16} /><input placeholder="Search tenant name, phone or email" value={reportSearch} onChange={(event) => setReportSearch(event.target.value)} /></label><select value={reportFilter} onChange={(event) => setReportFilter(event.target.value as typeof reportFilter)}><option value="all">All active tenants</option><option value="arrears">With arrears</option><option value="punctual">Current accounts</option></select></div><div className="bar-chart">{[...filteredReportTenants].sort((a, b) => tenantAmountDue(b) - tenantAmountDue(a)).map((tenant) => { const total = tenantAmountDue(tenant); return <div key={tenant.id}><span>{tenant.fullName}</span><div className="bar-track"><i style={{ width: `${(total / maxBalance) * 100}%` }} /></div><strong>{currency.format(total)}</strong></div> })}</div>{filteredReportTenants.length === 0 && <span className="muted">No tenants match this filter.</span>}</section>
+    <section className="panel"><SectionHeading title="Most punctual tenants" description="Current accounts ranked by lowest balance, then completed payment activity." /><div className="table-wrap"><table className="data-table"><thead><tr><th>Rank</th><th>Tenant</th><th>Completed payments</th><th>Current balance</th><th>Standing</th></tr></thead><tbody>{punctualTenants.map((tenant, index) => { const total = tenantAmountDue(tenant); return <tr key={tenant.id}><td>#{index + 1}</td><td><strong>{tenant.fullName}</strong><small>{propertyName(workspace.properties, tenant.propertyId)}</small></td><td>{tenantPaymentCount.get(tenant.id) || 0}</td><td>{currency.format(total)}</td><td><span className={`status-badge ${total <= 0 ? 'active' : 'trial'}`}>{total <= 0 ? 'Current' : 'Follow up'}</span></td></tr> })}</tbody></table></div></section>
     <section className="panel"><SectionHeading title="Subscription payments" /><div className="table-wrap"><table className="data-table"><thead><tr><th>Date</th><th>Plan</th><th>Status</th><th>Amount</th></tr></thead><tbody>{workspace.subscriptionPayments.map((item) => <tr key={item.id}><td>{shortDate(item.createdAt)}</td><td>{item.plan}</td><td><span className={`status-badge ${item.status}`}>{item.status}</span></td><td>{currency.format(item.amount)}</td></tr>)}</tbody></table></div></section>
   </div>
 }

@@ -34,6 +34,12 @@ New landlord signups receive a two-month (60-day) free trial. This change applie
 
 Landlords and caretakers can bulk-import up to 100 tenants at a time from the Tenants screen. Download the CSV template to include the correct property and vacant-unit IDs; each row is validated independently, and each imported tenant receives a password-setup invitation by email. Imports require tenant names, username, ID number, phone, email, monthly rent, and an available unit within the user's property permissions.
 
+## Move-in billing and arrears
+
+Adding or importing a tenant creates an initial invoice automatically. The first month's rent is prorated by the actual calendar days from the lease start date through the end of that month, using the rent configured for that tenant; the amount is rounded to two decimal places. The move-in invoice also includes the configured deposit and agreement fee. Later monthly invoices charge the full rent, water bills posted for that month, and the configured garbage fee (once per tenant and month).
+
+Unpaid rent, deposit, agreement, water, and garbage balances remain in the tenant's total arrears and payment reminders until paid. Carry-forward is reflected in the existing category balances rather than posting the same old charge to the ledger again.
+
 ## Architecture
 
 ```text

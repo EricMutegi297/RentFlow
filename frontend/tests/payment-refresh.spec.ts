@@ -51,6 +51,7 @@ function tenantWorkspace(balance: number, payments: Workspace['payments'] = []):
       totalIncome: payments.reduce((sum, payment) => sum + payment.amount, 0),
       monthlyCollection: payments.reduce((sum, payment) => sum + payment.amount, 0),
       arrears: balance,
+      rentOutstanding: balance,
       waterOutstanding: 0,
       garbageOutstanding: 0,
       openMaintenance: 0,

@@ -212,6 +212,7 @@ export type Workspace = {
     totalIncome: number
     monthlyCollection: number
     arrears: number
+    rentOutstanding: number
     waterOutstanding: number
     garbageOutstanding: number
     openMaintenance: number
