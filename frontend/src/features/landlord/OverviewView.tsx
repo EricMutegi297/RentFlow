@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Activity, BarChart3, Download, FileSpreadsheet, PieChart, Printer, Search, ShieldCheck, Smartphone, TrendingUp } from 'lucide-react'
 import { Metric, SectionHeading } from '../../layouts/DashboardShell'
 import { currency, propertyName, shortDate } from '../../services/format'
+import { SubscriptionPricingDetails } from '../shared/SubscriptionPricingDetails'
 import type { DownloadAction, Workspace, WorkspaceAction } from '../../types'
 
 const pageLoadedAt = Date.now()
@@ -138,10 +139,13 @@ export function OverviewView({ workspace, onAction, onNavigate }: { workspace: W
           <div><span>Resolved maintenance</span><div className="progress-track green"><i style={{ width: `${workspace.maintenanceIssues.length ? (workspace.maintenanceIssues.filter((issue) => issue.status === 'resolved').length / workspace.maintenanceIssues.length) * 100 : 100}%` }} /></div><strong>{workspace.maintenanceIssues.filter((issue) => issue.status === 'resolved').length}/{workspace.maintenanceIssues.length}</strong></div>
         </div>
       </button>
-      {workspace.currentUser.role === 'landlord' && <div className="panel"><SectionHeading title="Subscription" description="Nyumbara platform M-Pesa subscription billing" />
-        <div className="subscription-status"><ShieldCheck size={22} /><div><strong>{workspace.access.status === 'active' ? `${workspace.landlord.plan} plan active` : workspace.access.prompt}</strong><span>{workspace.landlord.subscriptionEndsAt ? `Renews ${shortDate(workspace.landlord.subscriptionEndsAt)}` : `${workspace.access.daysLeft} trial days remaining`}</span></div></div>
-        <label><span>M-Pesa phone</span><input placeholder="0712 345 678" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
-        <div className="plan-buttons">{workspace.plans.map((plan) => <button className="plan-button" key={plan.id} disabled={!phone} onClick={() => void onAction('/subscribe', { plan: plan.id, phone })}><span>{plan.label}</span><strong>{currency.format(plan.amount)}</strong><small>{plan.durationDays} days</small><Smartphone size={16} /></button>)}</div>
+      {workspace.currentUser.role === 'landlord' && <div className="panel"><SectionHeading title="Subscription" description="Monthly pricing is based on the number of units in each property." />
+        <div className="subscription-status"><ShieldCheck size={22} /><div><strong>{workspace.subscriptionPricing?.total === 0 ? 'Free plan active' : workspace.access.status === 'active' ? `${workspace.landlord.plan} plan active` : workspace.access.prompt}</strong><span>{workspace.subscriptionPricing?.total === 0 ? 'Your current properties are covered by the free tier.' : workspace.landlord.subscriptionEndsAt ? `Renews ${shortDate(workspace.landlord.subscriptionEndsAt)}` : `${workspace.access.daysLeft} trial days remaining`}</span></div></div>
+        {workspace.subscriptionPricing && <SubscriptionPricingDetails pricing={workspace.subscriptionPricing} />}
+        {workspace.subscriptionPricing && !workspace.subscriptionPricing.requiresEnterpriseQuote && workspace.subscriptionPricing.total !== 0 && <>
+          <label><span>M-Pesa phone</span><input placeholder="0712 345 678" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+          <div className="plan-buttons">{workspace.plans.map((plan) => <button className="plan-button" key={plan.id} disabled={!phone} onClick={() => void onAction('/subscribe', { plan: plan.id, phone })}><span>{plan.label} subscription</span><strong>{currency.format(plan.amount)}</strong><small>30 days</small><Smartphone size={16} /></button>)}</div>
+        </>}
       </div>}
     </section>
 

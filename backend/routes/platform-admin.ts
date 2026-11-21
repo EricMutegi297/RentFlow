@@ -1,0 +1,146 @@
+import { Response, Router } from 'express';
+import { z } from 'zod';
+import { AuthenticatedRequest, clearLoginOtpChallenge } from '../middleware/security';
+import { createId, readDb, writeDb } from '../models/store';
+import { buildPlatformWorkspace } from '../services/domain/workspace';
+import { setPlatformLandlordStatus, updatePlatformLandlord } from '../services/domain/platform-admin';
+
+const router = Router();
+
+const profileSchema = z.object({
+  name: z.string().trim().min(2, 'Enter the landlord name.'),
+  email: z.string().trim().email('Enter a valid email address.'),
+  username: z.string().trim().min(3, 'Username must contain at least 3 characters.')
+    .regex(/^[a-zA-Z0-9_.-]+$/, 'Username may contain letters, numbers, dots, hyphens and underscores.')
+});
+const statusSchema = z.object({
+  status: z.enum(['active', 'deactivated', 'archived'])
+});
+
+function platformAdmin(req: AuthenticatedRequest, res: Response) {
+  if (req.auth?.role !== 'super_admin') {
+    res.status(403).json({ message: 'Only a platform administrator can manage landlord accounts.' });
+    return null;
+  }
+  const db = readDb();
+  const admin = db.superAdmins.find((item) => item.id === req.auth?.sub);
+  if (!admin) {
+    res.status(401).json({ message: 'Platform administrator account is unavailable.' });
+    return null;
+  }
+  return { db, admin };
+}
+
+function recordPlatformAudit(
+  db: ReturnType<typeof readDb>,
+  admin: NonNullable<ReturnType<typeof platformAdmin>>['admin'],
+  landlordId: string,
+  action: string,
+  details: string
+) {
+  db.auditLogs.push({
+    id: createId('audit'),
+    landlordId,
+    actorId: admin.id,
+    actorRole: 'super_admin',
+    actorName: admin.name,
+    action,
+    entityType: 'landlord-account',
+    entityId: landlordId,
+    details,
+    createdAt: new Date().toISOString()
+  });
+}
+
+router.put('/landlords/:landlordId', (req: AuthenticatedRequest, res) => {
+  const context = platformAdmin(req, res);
+  if (!context) return;
+  const landlordId = req.params.landlordId;
+  if (typeof landlordId !== 'string') {
+    res.status(400).json({ message: 'A single landlord ID is required.' });
+    return;
+  }
+  const parsed = profileSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: parsed.error.issues[0]?.message || 'Enter valid landlord details.' });
+    return;
+  }
+
+  const result = updatePlatformLandlord(context.db, landlordId, {
+    ...parsed.data,
+    email: parsed.data.email.toLowerCase(),
+    username: parsed.data.username.toLowerCase()
+  });
+  if ('error' in result) {
+    if (result.error === 'not-found') {
+      res.status(404).json({ message: 'Landlord account not found.' });
+      return;
+    }
+    res.status(409).json({
+      message: result.error === 'email-in-use'
+        ? 'That email is already used by another account.'
+        : 'That username is already used by another account.'
+    });
+    return;
+  }
+
+  if (result.loginIdentifierChanged) clearLoginOtpChallenge(result.landlord);
+  recordPlatformAudit(context.db, context.admin, result.landlord.id, 'updated', 'Landlord name, email, or username updated.');
+  writeDb(context.db);
+  res.json({
+    message: 'Landlord details updated.',
+    workspace: buildPlatformWorkspace(context.db, {
+      id: context.admin.id,
+      name: context.admin.name,
+      role: 'super_admin',
+      landlordId: 'platform'
+    })
+  });
+});
+
+router.patch('/landlords/:landlordId/status', (req: AuthenticatedRequest, res) => {
+  const context = platformAdmin(req, res);
+  if (!context) return;
+  const landlordId = req.params.landlordId;
+  if (typeof landlordId !== 'string') {
+    res.status(400).json({ message: 'A single landlord ID is required.' });
+    return;
+  }
+  const parsed = statusSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: parsed.error.issues[0]?.message || 'Choose a valid landlord account status.' });
+    return;
+  }
+
+  const landlord = context.db.landlords.find((item) => item.id === landlordId);
+  if (!landlord) {
+    res.status(404).json({ message: 'Landlord account not found.' });
+    return;
+  }
+  const previousStatus = landlord.accountStatus || 'active';
+  setPlatformLandlordStatus(context.db, landlord.id, parsed.data.status);
+  const action = parsed.data.status === 'active' && previousStatus === 'archived'
+    ? 'restored'
+    : parsed.data.status === 'active'
+      ? 'activated'
+      : parsed.data.status;
+  recordPlatformAudit(
+    context.db,
+    context.admin,
+    landlord.id,
+    action,
+    `Account status changed from ${previousStatus} to ${parsed.data.status}. Associated records were retained.`
+  );
+  writeDb(context.db);
+  res.json({
+    message: `Landlord account ${parsed.data.status}.`,
+    workspace: buildPlatformWorkspace(context.db, {
+      id: context.admin.id,
+      name: context.admin.name,
+      role: 'super_admin',
+      landlordId: 'platform'
+    })
+  });
+});
+
+export default router;

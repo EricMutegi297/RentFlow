@@ -2,8 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { AuthenticatedRequest, clearLoginOtpChallenge, hashInvitationToken, hashPassword } from '../middleware/security';
-import { createId, Tenant } from '../models/store';
+import { createId, Tenant, writeDb, writeDbAndWait } from '../models/store';
 import {
+  buildWorkspace,
+  canManageProperty,
   ensureUnlocked,
   getWorkspaceContext,
   recordAudit,
@@ -40,7 +42,7 @@ const tenantSchema = z.object({
 
 function emailInUse(context: NonNullable<ReturnType<typeof getWorkspaceContext>>, value: string, exceptId?: string) {
   if (!value) return false;
-  return [...context.db.landlords, ...context.db.coOwners, ...context.db.caretakers, ...context.db.tenants]
+  return [...context.db.superAdmins, ...context.db.landlords, ...context.db.coOwners, ...context.db.caretakers, ...context.db.tenants]
     .some((item) => item.id !== exceptId && item.email && item.email.toLowerCase() === value.toLowerCase());
 }
 
@@ -49,61 +51,42 @@ function findUnit(context: NonNullable<ReturnType<typeof getWorkspaceContext>>, 
   return { property, unit: property?.units.find((item) => item.id === unitId) };
 }
 
-router.post('/tenants', async (req: AuthenticatedRequest, res) => {
-  const context = getWorkspaceContext(req, res);
-  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
-  const parsed = tenantSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: validationMessage(parsed.error) });
-    return;
-  }
-  if (!requirePropertyAccess(context, res, parsed.data.propertyId)) return;
-  const { property, unit } = findUnit(context, parsed.data.propertyId, parsed.data.unitId);
-  if (!property || !unit) {
-    res.status(404).json({ message: 'Selected property or unit was not found.' });
-    return;
-  }
-  if (unit.occupied || context.db.tenants.some((tenant) => tenant.unitId === unit.id && tenant.status !== 'vacated')) {
-    res.status(409).json({ message: 'That unit is already occupied.' });
-    return;
-  }
-  if (emailInUse(context, parsed.data.email)) {
-    res.status(409).json({ message: 'That email is already used by another account.' });
-    return;
-  }
-  if (!parsed.data.email) {
-    res.status(400).json({ message: 'Tenant email is required so the password setup link can be delivered.' });
-    return;
-  }
-  if (parsed.data.username && [...context.db.landlords, ...context.db.coOwners, ...context.db.caretakers, ...context.db.tenants].some((item) => item.username?.toLowerCase() === parsed.data.username!.toLowerCase())) {
-    res.status(409).json({ message: 'That username is already used by another account.' });
-    return;
-  }
+function usernameInUse(context: NonNullable<ReturnType<typeof getWorkspaceContext>>, value: string) {
+  return [...context.db.superAdmins, ...context.db.landlords, ...context.db.coOwners, ...context.db.caretakers, ...context.db.tenants]
+    .some((item) => item.username?.toLowerCase() === value.toLowerCase());
+}
+
+function createTenantRecord(
+  context: NonNullable<ReturnType<typeof getWorkspaceContext>>,
+  data: z.infer<typeof tenantSchema>,
+  property: NonNullable<ReturnType<typeof findUnit>['property']>,
+  unit: NonNullable<ReturnType<typeof findUnit>['unit']>
+) {
   const tenant: Tenant = {
     id: createId('tenant'),
     landlordId: context.landlord.id,
     propertyId: property.id,
     unitId: unit.id,
-    fullName: parsed.data.fullName,
-    firstName: parsed.data.firstName,
-    lastName: parsed.data.lastName,
-    username: parsed.data.username,
-    idNumber: parsed.data.idNumber,
-    phone: parsed.data.phone,
-    email: parsed.data.email,
+    fullName: data.fullName,
+    firstName: data.firstName,
+    lastName: data.lastName,
+    username: data.username,
+    idNumber: data.idNumber,
+    phone: data.phone,
+    email: data.email,
     password: undefined,
     role: 'tenant',
-    rentDueDate: parsed.data.rentDueDate,
-    leaseStart: new Date().toISOString().slice(0, 10),
-    leaseEnd: parsed.data.leaseEnd,
-    leaseDocumentUrl: parsed.data.leaseDocumentUrl,
-    monthlyRent: parsed.data.monthlyRent,
-    balance: parsed.data.monthlyRent,
+    rentDueDate: data.rentDueDate,
+    leaseStart: data.leaseStart,
+    leaseEnd: data.leaseEnd,
+    leaseDocumentUrl: data.leaseDocumentUrl,
+    monthlyRent: data.monthlyRent,
+    balance: data.monthlyRent,
     waterBalance: 0,
     waterFirstBillingExempt: true,
     garbageBalance: 0,
-    depositAmount: parsed.data.depositAmount,
-    depositBalance: parsed.data.depositAmount,
+    depositAmount: data.depositAmount,
+    depositBalance: data.depositAmount,
     agreementFeeAmount: Number(property.agreementFee || 0),
     agreementFeeBalance: Number(property.agreementFee || 0),
     agreementUploadDueAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
@@ -137,8 +120,191 @@ router.post('/tenants', async (req: AuthenticatedRequest, res) => {
     });
   }
   recordAudit(context.db, context.actor, 'created', 'tenant', tenant.id, `${tenant.fullName} / ${property.name} ${unit.name}`);
+  return { tenant, invitationToken };
+}
+
+function recordValue(row: Record<string, unknown>, ...keys: string[]) {
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number') return String(value);
+  }
+  return '';
+}
+
+router.post('/tenants', async (req: AuthenticatedRequest, res) => {
+  const context = getWorkspaceContext(req, res);
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
+  const parsed = tenantSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: validationMessage(parsed.error) });
+    return;
+  }
+  if (!requirePropertyAccess(context, res, parsed.data.propertyId)) return;
+  const { property, unit } = findUnit(context, parsed.data.propertyId, parsed.data.unitId);
+  if (!property || !unit) {
+    res.status(404).json({ message: 'Selected property or unit was not found.' });
+    return;
+  }
+  if (unit.occupied || context.db.tenants.some((tenant) => tenant.unitId === unit.id && tenant.status !== 'vacated')) {
+    res.status(409).json({ message: 'That unit is already occupied.' });
+    return;
+  }
+  if (emailInUse(context, parsed.data.email)) {
+    res.status(409).json({ message: 'That email is already used by another account.' });
+    return;
+  }
+  if (!parsed.data.email) {
+    res.status(400).json({ message: 'Tenant email is required so the password setup link can be delivered.' });
+    return;
+  }
+  if (parsed.data.username && usernameInUse(context, parsed.data.username)) {
+    res.status(409).json({ message: 'That username is already used by another account.' });
+    return;
+  }
+  const { tenant, invitationToken } = createTenantRecord(context, parsed.data, property, unit);
   const delivery = await sendTenantInvitation({ email: tenant.email, name: tenant.fullName, token: invitationToken });
   sendWorkspace(res, context, delivery.delivered ? 'Tenant registered. A password setup link was sent by email.' : `Tenant registered. Use this local setup link: ${delivery.url}`, 201);
+});
+
+router.post('/tenants/import', async (req: AuthenticatedRequest, res) => {
+  const context = getWorkspaceContext(req, res);
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'caretaker'])) return;
+  const parsedBatch = z.object({
+    rows: z.array(z.unknown()).min(1, 'Select a CSV file with at least one tenant row.').max(100, 'Import at most 100 tenants at a time.')
+  }).safeParse(req.body);
+  if (!parsedBatch.success) {
+    res.status(400).json({ message: validationMessage(parsedBatch.error) });
+    return;
+  }
+
+  type ImportResult = {
+    rowNumber: number;
+    tenantName?: string;
+    status: 'imported' | 'failed';
+    message: string;
+    invitationUrl?: string;
+  };
+  const results: ImportResult[] = [];
+  const invitations: Array<{ resultIndex: number; tenant: Tenant; token: string }> = [];
+  const landlordProperties = context.db.properties.filter((property) => property.landlordId === context.landlord.id);
+
+  for (const [index, rawRow] of parsedBatch.data.rows.entries()) {
+    if (!rawRow || typeof rawRow !== 'object' || Array.isArray(rawRow)) {
+      results.push({ rowNumber: index + 2, status: 'failed', message: 'Row must contain CSV columns and values.' });
+      continue;
+    }
+    const row = rawRow as Record<string, unknown>;
+    const rowNumber = typeof row._rowNumber === 'number' ? row._rowNumber : index + 2;
+    const propertyId = recordValue(row, 'propertyId');
+    const propertyName = recordValue(row, 'propertyName', 'property');
+    const matchingProperties = propertyId
+      ? landlordProperties.filter((item) => item.id === propertyId)
+      : landlordProperties.filter((item) => item.name.toLowerCase() === propertyName.toLowerCase());
+    if (matchingProperties.length !== 1) {
+      results.push({
+        rowNumber,
+        status: 'failed',
+        message: matchingProperties.length === 0
+          ? 'Property was not found. Use a valid propertyId or exact property name.'
+          : 'Property name is ambiguous. Use propertyId from the CSV template.'
+      });
+      continue;
+    }
+    const property = matchingProperties[0];
+    if (!canManageProperty(context.actor, property.id)) {
+      results.push({ rowNumber, status: 'failed', message: 'You can only import tenants into your assigned properties.' });
+      continue;
+    }
+
+    const unitId = recordValue(row, 'unitId');
+    const unitName = recordValue(row, 'unitName', 'unit');
+    const matchingUnits = unitId
+      ? property.units.filter((item) => item.id === unitId)
+      : property.units.filter((item) => item.name.toLowerCase() === unitName.toLowerCase());
+    if (matchingUnits.length !== 1) {
+      results.push({
+        rowNumber,
+        status: 'failed',
+        message: matchingUnits.length === 0
+          ? 'Unit was not found. Use a valid unitId or exact unit name.'
+          : 'Unit name is ambiguous. Use unitId from the CSV template.'
+      });
+      continue;
+    }
+    const unit = matchingUnits[0];
+    if (unit.occupied || context.db.tenants.some((tenant) => tenant.unitId === unit.id && tenant.status !== 'vacated')) {
+      results.push({ rowNumber, status: 'failed', message: 'That unit is already occupied.' });
+      continue;
+    }
+
+    const firstName = recordValue(row, 'firstName');
+    const lastName = recordValue(row, 'lastName');
+    const tenantData = tenantSchema.safeParse({
+      ...row,
+      propertyId: property.id,
+      unitId: unit.id,
+      firstName,
+      lastName,
+      fullName: recordValue(row, 'fullName') || `${firstName} ${lastName}`.trim(),
+      rentDueDate: recordValue(row, 'rentDueDate') || '5',
+      leaseStart: recordValue(row, 'leaseStart') || new Date().toISOString().slice(0, 10)
+    });
+    if (!tenantData.success) {
+      results.push({ rowNumber, status: 'failed', tenantName: `${firstName} ${lastName}`.trim() || undefined, message: validationMessage(tenantData.error) });
+      continue;
+    }
+    const data = tenantData.data;
+    if (!data.email) {
+      results.push({ rowNumber, status: 'failed', tenantName: data.fullName, message: 'Tenant email is required for password setup.' });
+      continue;
+    }
+    if (!data.idNumber) {
+      results.push({ rowNumber, status: 'failed', tenantName: data.fullName, message: 'Tenant ID number is required for import.' });
+      continue;
+    }
+    if (emailInUse(context, data.email)) {
+      results.push({ rowNumber, status: 'failed', tenantName: data.fullName, message: 'That email is already used by another account.' });
+      continue;
+    }
+    if (usernameInUse(context, data.username || '')) {
+      results.push({ rowNumber, status: 'failed', tenantName: data.fullName, message: 'That username is already used by another account.' });
+      continue;
+    }
+    if (context.db.tenants.some((tenant) => tenant.landlordId === context.landlord.id && tenant.idNumber.toLowerCase() === data.idNumber.toLowerCase())) {
+      results.push({ rowNumber, status: 'failed', tenantName: data.fullName, message: 'That tenant ID number is already registered for this landlord.' });
+      continue;
+    }
+
+    const { tenant, invitationToken } = createTenantRecord(context, data, property, unit);
+    results.push({ rowNumber, tenantName: tenant.fullName, status: 'imported', message: 'Tenant added; sending password setup invitation.' });
+    invitations.push({ resultIndex: results.length - 1, tenant, token: invitationToken });
+  }
+
+  const importedCount = invitations.length;
+  const failedCount = results.length - importedCount;
+  if (importedCount > 0) await writeDbAndWait(context.db);
+  for (let index = 0; index < invitations.length; index += 10) {
+    await Promise.all(invitations.slice(index, index + 10).map(async ({ resultIndex, tenant, token }) => {
+      try {
+        const delivery = await sendTenantInvitation({ email: tenant.email, name: tenant.fullName, token });
+        results[resultIndex] = {
+          ...results[resultIndex],
+          message: delivery.delivered ? 'Tenant added and password setup invitation emailed.' : 'Tenant added; invitation email is not configured.',
+          ...(delivery.delivered ? {} : { invitationUrl: delivery.url })
+        };
+      } catch (error) {
+        results[resultIndex] = {
+          ...results[resultIndex],
+          message: `Tenant added, but invitation email failed: ${error instanceof Error ? error.message : 'Email delivery failed.'}`
+        };
+      }
+    }));
+  }
+  const message = importedCount
+    ? `Imported ${importedCount} tenant${importedCount === 1 ? '' : 's'}. ${failedCount} row${failedCount === 1 ? '' : 's'} skipped.`
+    : 'No tenants were imported. Review the row errors and try again.';
+  res.json({ message, importedCount, failedCount, results, workspace: buildWorkspace(context.db, context.landlord, context.actor) });
 });
 
 router.put('/tenants/:tenantId/profile', async (req: AuthenticatedRequest, res) => {

@@ -8,6 +8,7 @@ import caretakerRoutes from './caretakers';
 import documentRoutes from './documents';
 import financeRoutes from './finance';
 import mpesaRoutes from './mpesa';
+import platformAdminRoutes from './platform-admin';
 import operationRoutes from './operations';
 import propertyRoutes from './properties';
 import subscriptionRoutes from './subscriptions';
@@ -87,6 +88,7 @@ router.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   res.status(403).json({ message: 'Your one-week deadline has passed. Upload your signed tenancy agreement to continue using Nyumbara.', agreementUploadRequired: true });
 });
 router.use(documentRoutes);
+router.use('/platform-admin', platformAdminRoutes);
 
 router.get('/workspace', (req: AuthenticatedRequest, res) => sendCurrentWorkspace(req, res));
 router.get('/landlords/:landlordId/workspace', (req: AuthenticatedRequest, res) => sendCurrentWorkspace(req, res));

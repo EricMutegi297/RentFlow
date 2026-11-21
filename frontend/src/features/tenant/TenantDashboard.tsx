@@ -88,7 +88,7 @@ export function TenantDashboard({ workspace, loading, onAction, onDownload, onRe
       <section className="panel"><SectionHeading title="Unit" /><div className="unit-summary"><Home size={22} /><div><strong>{property?.name} · {unit?.name}</strong><span>{property?.location}</span></div></div></section>
     </div>}
     {view === 'lease' && <LeaseView workspace={workspace} locked={workspace.access.locked} onAction={onAction} readOnly />}
-    {view === 'payments' && <FinanceView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onDownload={onDownload} />}
+    {view === 'payments' && <FinanceView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onDownload={onDownload} onRefresh={onRefresh} />}
     {view === 'maintenance' && <OperationsView workspace={workspace} locked={workspace.access.locked} onAction={onAction} mode="maintenance" />}
     {view === 'notices' && <OperationsView workspace={workspace} locked={workspace.access.locked} onAction={onAction} mode="notices" />}
   </DashboardShell>

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseShape, Landlord } from '../../models/store';
-import { Actor, buildWorkspace, canAccessLockedWorkspace, canManageProperty, subscriptionPlans } from './workspace';
+import { Actor, buildWorkspace, canAccessLockedWorkspace, canManageProperty } from './workspace';
+import { calculateSubscriptionPricing } from './subscription-pricing';
 
 const landlord: Landlord = {
   id: 'landlord_1',
@@ -120,8 +121,24 @@ const actor: Actor = {
   propertyIds: ['property_shared']
 };
 
-test('monthly subscription plan costs KES 5', () => {
-  assert.equal(subscriptionPlans.find((plan) => plan.id === 'monthly')?.amount, 5);
+test('workspace monthly subscription price reflects all properties and the multi-property discount', () => {
+  const db = database();
+  db.properties[0].units = Array.from({ length: 5 }, (_, index) => ({
+    ...db.properties[0].units[0],
+    id: `shared_unit_${index + 1}`,
+    name: `Unit ${index + 1}`
+  }));
+  const landlordActor: Actor = {
+    id: landlord.id,
+    name: landlord.name,
+    role: 'landlord',
+    landlordId: landlord.id
+  };
+  const workspace = buildWorkspace(db, landlord, landlordActor);
+
+  assert.equal(workspace.subscriptionPricing?.properties[0].tier, 'basic');
+  assert.equal(workspace.subscriptionPricing?.discountAmount, 160);
+  assert.equal(workspace.plans[0].amount, 1439);
 });
 
 test('co-owner property management is limited to assigned properties', () => {
@@ -147,7 +164,8 @@ test('expired workspace actors can only access subscription renewal, not other r
     db: database(),
     landlord: { ...landlord, id: 'landlord/one' },
     actor,
-    access: { status: 'expired' as const, locked: true, daysLeft: 0, prompt: 'Subscription expired.' }
+    access: { status: 'expired' as const, locked: true, daysLeft: 0, prompt: 'Subscription expired.' },
+    subscriptionPricing: calculateSubscriptionPricing([])
   };
 
   assert.equal(canAccessLockedWorkspace(context, 'POST', '/landlords/landlord%2Fone/subscribe'), true);
@@ -167,7 +185,8 @@ test('expired tenant workspace cannot initiate subscription renewal', () => {
     db: database(),
     landlord,
     actor: { ...actor, id: 'tenant_1', role: 'tenant' as const },
-    access: { status: 'expired' as const, locked: true, daysLeft: 0, prompt: 'Subscription expired.' }
+    access: { status: 'expired' as const, locked: true, daysLeft: 0, prompt: 'Subscription expired.' },
+    subscriptionPricing: calculateSubscriptionPricing([])
   };
 
   assert.equal(canAccessLockedWorkspace(context, 'POST', '/landlords/landlord_1/subscribe'), false);
@@ -175,6 +194,13 @@ test('expired tenant workspace cannot initiate subscription renewal', () => {
 
 test('expired workspaces hide operational data but provide renewal to owners and managers', () => {
   const db = database();
+  db.properties.forEach((property) => {
+    property.units = Array.from({ length: 5 }, (_, index) => ({
+      ...property.units[0],
+      id: `${property.id}_unit_${index + 1}`,
+      name: `Unit ${index + 1}`
+    }));
+  });
   const expiredLandlord = {
     ...landlord,
     username: 'owner_account',
@@ -220,6 +246,27 @@ test('expired workspaces hide operational data but provide renewal to owners and
   assert.equal(caretakerWorkspace.subscriptionPayment?.accountNumber, 'owner_account');
   assert.equal(coOwnerWorkspace.subscriptionPayment?.accountNumber, 'owner_account');
   assert.equal(tenantWorkspace.subscriptionPayment, undefined);
+});
+
+test('expired landlord access remains active when every property is in the free tier', () => {
+  const expiredLandlord = {
+    ...landlord,
+    trialEndsAt: '2020-01-01T00:00:00.000Z',
+    subscriptionEndsAt: '2020-01-01T00:00:00.000Z',
+    subscriptionStatus: 'expired' as const
+  };
+  const landlordActor: Actor = {
+    id: expiredLandlord.id,
+    name: expiredLandlord.name,
+    role: 'landlord',
+    landlordId: expiredLandlord.id
+  };
+
+  const workspace = buildWorkspace(database(), expiredLandlord, landlordActor);
+
+  assert.equal(workspace.access.status, 'active');
+  assert.equal(workspace.access.locked, false);
+  assert.equal(workspace.subscriptionPricing?.total, 0);
 });
 
 test('subscription renewal metadata totals completed rent collected last month only', () => {

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import crypto from 'crypto';
 import { createId, DatabaseShape, Landlord, LoginOtpFields, readDb, writeDb, writeDbAndWait } from '../models/store';
 import { AuthenticatedRequest, clearAccessCookie, clearLoginOtpChallenge, createAccessToken, hashInvitationToken, hashLoginOtp, hashPassword, requireAuth, setAccessCookie, verifyPassword } from '../middleware/security';
-import { addDays } from '../utils/trial';
+import { addDays, FREE_TRIAL_DAYS } from '../utils/trial';
 import { buildPlatformWorkspace, buildWorkspace, getWorkspaceContext, recordAudit } from '../services/domain/workspace';
 import { paymentService } from '../services/domain/payment-service';
 import { reconcileMonthlyRentBalances } from '../services/domain/finance';
@@ -191,6 +191,10 @@ async function establishSession(
     res.status(401).json({ message: 'The workspace for this account is unavailable.' });
     return;
   }
+  if (landlord.accountStatus === 'deactivated' || landlord.accountStatus === 'archived') {
+    res.status(401).json({ message: 'This landlord workspace is deactivated. Contact Nyumbara support.' });
+    return;
+  }
   const propertyIds = identity.role === 'caretaker' || identity.role === 'co_owner'
     ? identity.user.propertyIds || []
     : identity.role === 'tenant' ? [identity.user.propertyId] : undefined;
@@ -264,8 +268,9 @@ router.post('/signup', async (req, res) => {
     email: parsed.data.email,
     password: await hashPassword(parsed.data.password),
     role: 'landlord',
+    accountStatus: 'active',
     createdAt: now.toISOString(),
-    trialEndsAt: addDays(now, 30).toISOString(),
+    trialEndsAt: addDays(now, FREE_TRIAL_DAYS).toISOString(),
     subscriptionStatus: 'trial',
     plan: 'free-trial'
   };
@@ -274,7 +279,7 @@ router.post('/signup', async (req, res) => {
   recordAudit(db, actor, 'created', 'landlord-account', landlord.id, 'Landlord account created.');
   try {
     const challenge = await issueLoginOtp(db, landlord);
-    res.status(201).json({ ...challenge, message: `Account created. Your 30-day free trial has started. ${challenge.message}` });
+    res.status(201).json({ ...challenge, message: `Account created. Your two-month free trial has started. ${challenge.message}` });
   } catch (error) {
     if (!(error instanceof LoginMfaError)) throw error;
     res.status(error.status).json({ message: error.message });
@@ -293,6 +298,11 @@ router.post('/login', async (req, res) => {
   const identity = findByIdentifier(db, parsed.data.identifier);
   if (!identity?.user.password || !(await verifyPassword(parsed.data.password, identity.user.password))) {
     res.status(401).json({ message: 'Invalid email or password.' });
+    return;
+  }
+  const landlord = db.landlords.find((item) => item.id === identity.landlordId);
+  if (landlord?.accountStatus === 'deactivated' || landlord?.accountStatus === 'archived') {
+    res.status(403).json({ message: 'This landlord workspace is deactivated. Contact Nyumbara support.' });
     return;
   }
 

@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { AuthenticatedRequest } from '../middleware/security';
 import { MpesaTransaction, createId } from '../models/store';
 import { createSubscriptionInvoice } from '../services/domain/finance';
-import { getWorkspaceContext, recordAudit, requireRole, sendWorkspace, subscriptionPlans } from '../services/domain/workspace';
+import { getWorkspaceContext, recordAudit, requireRole, sendWorkspace } from '../services/domain/workspace';
+import { subscriptionPlansFor } from '../services/domain/subscription-pricing';
 import { validationMessage } from '../services/domain/validation';
 import { initiateStkPush, normalizeKenyanPhone, platformMpesaConfig } from '../services/integrations/mpesa';
 
@@ -13,14 +14,24 @@ router.post('/subscribe', async (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
   if (!context || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
   const parsed = z.object({
-    plan: z.enum(['monthly', 'quarterly', 'yearly']),
+    plan: z.literal('monthly'),
     phone: z.string().min(9, 'Enter the M-Pesa phone number.')
   }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: validationMessage(parsed.error) });
     return;
   }
-  const plan = subscriptionPlans.find((item) => item.id === parsed.data.plan)!;
+  if (context.subscriptionPricing.requiresEnterpriseQuote) {
+    res.status(409).json({
+      message: `Contact ${context.subscriptionPricing.enterpriseContact.phone} or ${context.subscriptionPricing.enterpriseContact.email} for Enterprise pricing.`
+    });
+    return;
+  }
+  const plan = subscriptionPlansFor(context.subscriptionPricing)[0];
+  if (plan.amount <= 0) {
+    res.status(409).json({ message: 'Your current portfolio is covered by the free tier; no subscription payment is due.' });
+    return;
+  }
   let phone: string;
   try {
     phone = normalizeKenyanPhone(parsed.data.phone);
