@@ -38,6 +38,7 @@ export interface Landlord extends LoginOtpFields {
   email: string;
   password: string;
   role: 'landlord';
+  accountStatus?: 'active' | 'deactivated' | 'archived';
   createdAt: string;
   trialEndsAt: string;
   subscriptionStatus: AccessStatus;

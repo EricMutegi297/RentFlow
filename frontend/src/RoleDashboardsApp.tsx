@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AlertCircle, CheckCircle2, LoaderCircle, X } from 'lucide-react'
 import { ApiError, clearToken, apiRequest, downloadProtected, hasSessionMarker, markSessionPresent } from './services/api'
 import type { HttpMethod, PlatformWorkspace, Workspace } from './types'
@@ -158,6 +158,8 @@ export default function RoleDashboardsApp() {
     }
   }, [])
 
+  const tenantSessionActive = Boolean(workspace && 'landlord' in workspace && workspace.currentUser.role === 'tenant')
+
   useEffect(() => {
     let active = true
     let syncing = false
@@ -183,12 +185,18 @@ export default function RoleDashboardsApp() {
 
     window.addEventListener('focus', syncActiveSession)
     document.addEventListener('visibilitychange', handleVisibility)
+    const tenantRefreshInterval = tenantSessionActive
+      ? window.setInterval(() => {
+        if (document.visibilityState === 'visible') void syncActiveSession()
+      }, 15000)
+      : undefined
     return () => {
       active = false
       window.removeEventListener('focus', syncActiveSession)
       document.removeEventListener('visibilitychange', handleVisibility)
+      if (tenantRefreshInterval !== undefined) window.clearInterval(tenantRefreshInterval)
     }
-  }, [])
+  }, [tenantSessionActive])
 
   useEffect(() => {
     if (!monitoringSubscriptionPayment) return
@@ -341,7 +349,7 @@ export default function RoleDashboardsApp() {
     catch (downloadError) { setError(downloadError instanceof Error ? downloadError.message : 'Download failed.') }
   }
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setLoading(true); setError('')
     try {
       const data = await apiRequest<{ workspace: AppWorkspace }>('/auth/me')
@@ -349,7 +357,7 @@ export default function RoleDashboardsApp() {
       setMessage('Workspace refreshed.')
     } catch (refreshError) { setError(refreshError instanceof Error ? refreshError.message : 'Refresh failed.') }
     finally { setLoading(false) }
-  }
+  }, [])
 
   const logout = () => {
     void apiRequest('/auth/logout', { method: 'POST' }).catch(() => undefined)
@@ -402,9 +410,9 @@ export default function RoleDashboardsApp() {
     {workspace && 'landlord' in workspace && !subscriptionLocked && workspace.currentUser.role === 'tenant' && !agreementUploadRequired && workspace.currentUser.profileComplete === false && <TenantProfileSetup workspace={workspace} onComplete={(nextWorkspace) => { setWorkspace(nextWorkspace); setMessage('Profile completed successfully.') }} />}
     {!workspace && showPublicHome && <PublicHome onGetStarted={() => openAuth('signup')} onSignIn={() => openAuth('login')} onInstall={() => void installApp()} />}
     {!workspace && !showPublicHome && <AuthScreen key={new URLSearchParams(window.location.search).has('passwordReset') ? 'password-reset' : authMode} loading={loading} initialMode={authMode} mfaChallenge={mfaChallenge} onCancelMfa={() => setMfaChallenge(null)} onResendMfa={() => submitAuth('resend-otp', { firstName: '', lastName: '', username: '', identifier: '', email: '', password: '' })} onSubmit={submitAuth} />}
-    {workspace && 'landlord' in workspace && !subscriptionLocked && (workspace.currentUser.role === 'landlord' || workspace.currentUser.role === 'co_owner') && <LandlordDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
-    {workspace && 'landlord' in workspace && !subscriptionLocked && workspace.currentUser.role === 'caretaker' && <CaretakerDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
-    {workspace && 'landlord' in workspace && !subscriptionLocked && workspace.currentUser.role === 'tenant' && !agreementUploadRequired && workspace.currentUser.profileComplete !== false && <TenantDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={() => void refresh()} onLogout={logout} />}
+    {workspace && 'landlord' in workspace && !subscriptionLocked && (workspace.currentUser.role === 'landlord' || workspace.currentUser.role === 'co_owner') && <LandlordDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={refresh} onLogout={logout} />}
+    {workspace && 'landlord' in workspace && !subscriptionLocked && workspace.currentUser.role === 'caretaker' && <CaretakerDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={refresh} onLogout={logout} />}
+    {workspace && 'landlord' in workspace && !subscriptionLocked && workspace.currentUser.role === 'tenant' && !agreementUploadRequired && workspace.currentUser.profileComplete !== false && <TenantDashboard workspace={workspace} loading={loading} onAction={performAction} onDownload={download} onRefresh={refresh} onLogout={logout} />}
     {workspace && 'platform' in workspace && <SuperAdminDashboard workspace={workspace} loading={loading} onRefresh={() => void refresh()} onLogout={logout} />}
   </div>
 }

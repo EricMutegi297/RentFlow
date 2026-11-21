@@ -17,6 +17,7 @@ import { AuthClaims, AuthenticatedRequest } from '../../middleware/security';
 import { getAccessMeta } from '../../utils/trial';
 import { platformMpesaPaymentInfo } from '../integrations/mpesa';
 import { getUnsettledRentMonths, reconcileMonthlyRentBalances } from './finance';
+import { calculateSubscriptionPricing, SubscriptionPricing, subscriptionPlansFor } from './subscription-pricing';
 
 export type WorkspaceRole = Exclude<UserRole, 'super_admin'>;
 export type Actor = {
@@ -34,15 +35,10 @@ export type WorkspaceContext = {
   landlord: Landlord;
   actor: Actor;
   access: ReturnType<typeof getAccessMeta>;
+  subscriptionPricing: SubscriptionPricing;
 };
 
-export const subscriptionPlans = [
-  { id: 'monthly', label: 'Monthly', amount: 5, durationDays: 30 },
-  { id: 'quarterly', label: 'Quarterly', amount: 4000, durationDays: 90 },
-  { id: 'yearly', label: 'Yearly', amount: 14000, durationDays: 365 }
-] as const;
-
-export function sanitizeLandlord(landlord: Landlord) {
+export function sanitizeLandlord(landlord: Landlord, access = getAccessMeta(landlord)) {
   const {
     password: _password,
     passwordResetTokenHash: _passwordResetTokenHash,
@@ -71,7 +67,7 @@ export function sanitizeLandlord(landlord: Landlord) {
     cardPayments: cardPaymentConfig
       ? { configured: true, enabled: cardPaymentConfig.enabled, environment: cardPaymentConfig.environment }
       : { configured: false, enabled: false },
-    access: getAccessMeta(landlord)
+    access
   };
 }
 
@@ -241,20 +237,25 @@ export function getWorkspaceContext(req: AuthenticatedRequest, res: Response): W
     res.status(401).json({ message: 'This account is no longer available.' });
     return null;
   }
+  if (landlord.accountStatus === 'deactivated' || landlord.accountStatus === 'archived') {
+    res.status(401).json({ message: 'This landlord workspace is deactivated. Contact Nyumbara support.' });
+    return null;
+  }
 
   if (req.params.landlordId && req.params.landlordId !== landlord.id) {
     res.status(403).json({ message: 'You cannot access another landlord workspace.' });
     return null;
   }
 
-  const access = getAccessMeta(landlord);
+  const subscriptionPricing = calculateSubscriptionPricing(db.properties.filter((property) => property.landlordId === landlord.id));
+  const access = getAccessMeta(landlord, subscriptionPricing.total === 0);
   const rentBalancesChanged = reconcileMonthlyRentBalances(db, landlord.id);
   if (landlord.subscriptionStatus !== access.status || rentBalancesChanged) {
     landlord.subscriptionStatus = access.status;
     writeDb(db);
   }
 
-  return { db, landlord, actor, access };
+  return { db, landlord, actor, access, subscriptionPricing };
 }
 
 export function requireRole(context: WorkspaceContext, res: Response, roles: UserRole[]) {
@@ -323,7 +324,8 @@ export function recordAudit(
 }
 
 export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Actor) {
-  const access = getAccessMeta(landlord);
+  const subscriptionPricing = calculateSubscriptionPricing(db.properties.filter((property) => property.landlordId === landlord.id));
+  const access = getAccessMeta(landlord, subscriptionPricing.total === 0);
   const tenantScope = actor.role === 'tenant'
     ? db.tenants.find((tenant) => tenant.id === actor.id && tenant.landlordId === landlord.id)
     : undefined;
@@ -420,7 +422,8 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
         agreementUploadRequired: tenantAgreementUploadIsRequired(tenantScope)
       }
       : actor,
-    landlord: sanitizeLandlord(landlord),
+    landlord: sanitizeLandlord(landlord, access),
+    subscriptionPricing: actor.role === 'tenant' ? undefined : subscriptionPricing,
     access,
     summary: {
       properties: properties.length,
@@ -457,7 +460,7 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
     subscriptionPayments: actor.role === 'landlord'
       ? db.subscriptionPayments.filter((payment) => payment.landlordId === landlord.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       : [],
-    plans: subscriptionPlans,
+    plans: subscriptionPlansFor(subscriptionPricing),
     paymentMethods: {
       mpesa: Boolean(landlord.mpesaConfig?.enabled || process.env.MPESA_MODE === 'simulation'),
       card: Boolean(landlord.cardPaymentConfig?.enabled)
@@ -514,7 +517,7 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
 }
 
 export function buildPlatformWorkspace(db: DatabaseShape, actor: { id: string; name: string; role: 'super_admin'; landlordId: 'platform' }) {
-      const activeLandlords = db.landlords.filter((landlord) => landlord.subscriptionStatus !== 'expired');
+      const activeLandlords = db.landlords.filter((landlord) => landlord.accountStatus !== 'deactivated' && landlord.accountStatus !== 'archived');
       const activeTenants = db.tenants.filter((tenant) => tenant.status !== 'vacated');
       const completedPayments = db.payments.filter((payment) => (payment.status || 'completed') === 'completed');
       const units = db.properties.reduce((sum, property) => sum + property.units.length, 0);
@@ -542,8 +545,10 @@ export function buildPlatformWorkspace(db: DatabaseShape, actor: { id: string; n
           id: landlord.id,
           name: landlord.name,
           email: landlord.email,
+          username: landlord.username,
           plan: landlord.plan,
           subscriptionStatus: landlord.subscriptionStatus,
+          accountStatus: landlord.accountStatus || 'active',
           createdAt: landlord.createdAt,
           properties: db.properties.filter((property) => property.landlordId === landlord.id).length,
           tenants: activeTenants.filter((tenant) => tenant.landlordId === landlord.id).length,

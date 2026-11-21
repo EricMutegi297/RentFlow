@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Building2, CheckCircle2, LockKeyhole, LogOut, RefreshCw, Smartphone } from 'lucide-react'
 import type { Workspace, WorkspaceAction } from '../../types'
 import { currency } from '../../services/format'
+import { SubscriptionPricingDetails } from '../shared/SubscriptionPricingDetails'
 
 export function SubscriptionRequired({
   workspace,
@@ -17,8 +18,9 @@ export function SubscriptionRequired({
   onLogout: () => void
 }) {
   const [phone, setPhone] = useState('')
-  const [planId, setPlanId] = useState<Workspace['plans'][number]['id']>('monthly')
-  const plan = workspace.plans.find((item) => item.id === planId) || workspace.plans[0]
+  const plan = workspace.plans[0]
+  const pricing = workspace.subscriptionPricing
+  const requiresEnterpriseQuote = pricing?.requiresEnterpriseQuote || false
   const canPay = ['landlord', 'co_owner', 'caretaker'].includes(workspace.currentUser.role)
   const periodEnded = workspace.landlord.subscriptionEndsAt || workspace.landlord.trialEndsAt
   const endedDescription = workspace.landlord.subscriptionEndsAt
@@ -49,10 +51,10 @@ export function SubscriptionRequired({
               <span>Country</span>
               <strong>KE</strong>
             </div>
-            <div className="subscription-fact subscription-amount">
-              <span>Amount due · {plan.label}</span>
+            {!requiresEnterpriseQuote && <div className="subscription-fact subscription-amount">
+              <span>Monthly amount due</span>
               <strong>{currency.format(plan.amount)}</strong>
-            </div>
+            </div>}
             <div className="subscription-fact">
               <span>{previousMonthLabel} rent collected</span>
               <strong>{currency.format(workspace.subscriptionPayment.lastMonthRentCollected)}</strong>
@@ -81,15 +83,17 @@ export function SubscriptionRequired({
           </div>
         )}
 
-        {canPay ? (
+        {canPay && pricing && <SubscriptionPricingDetails pricing={pricing} />}
+
+        {canPay && !requiresEnterpriseQuote ? (
           <form
             className="subscription-payment-form"
             onSubmit={(event) => {
               event.preventDefault()
-              if (!loading && plan) void onAction('/subscribe', { plan: plan.id, phone })
+              if (!loading && plan && plan.amount > 0) void onAction('/subscribe', { plan: plan.id, phone })
             }}
           >
-            <h2><Smartphone size={19} /> Pay via M-Pesa</h2>
+            <h2><Smartphone size={19} /> Monthly subscription via M-Pesa</h2>
             <label>
               M-Pesa phone number
               <input
@@ -102,17 +106,9 @@ export function SubscriptionRequired({
                 required
               />
             </label>
-            <label>
-              Subscription plan
-              <select value={planId} onChange={(event) => setPlanId(event.target.value as typeof planId)}>
-                {workspace.plans.map((item) => (
-                  <option value={item.id} key={item.id}>{item.label} · {currency.format(item.amount)} · {item.durationDays} days</option>
-                ))}
-              </select>
-            </label>
             {workspace.subscriptionPayment?.stkPushAvailable ? (
               <button className="primary-button full" disabled={loading}>
-                <Smartphone size={18} /> {loading ? 'Sending payment prompt…' : `Pay ${currency.format(plan.amount)} with M-Pesa`}
+                <Smartphone size={18} /> {loading ? 'Sending payment prompt…' : `Pay ${currency.format(plan.amount)} for 30 days`}
               </button>
             ) : (
               <div className="subscription-payment-notice" role="status">
@@ -121,12 +117,12 @@ export function SubscriptionRequired({
               </div>
             )}
           </form>
-        ) : (
+        ) : !canPay ? (
           <div className="subscription-payment-notice" role="status">
             <strong>Contact {workspace.landlord.name} to restore access.</strong>
             {workspace.landlord.email && <a href={`mailto:${workspace.landlord.email}`}>{workspace.landlord.email}</a>}
           </div>
-        )}
+        ) : null}
 
         <div className="subscription-required-actions">
           {canPay && (

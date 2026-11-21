@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
-import { Activity, CreditCard, LayoutDashboard, Search, Users } from 'lucide-react'
+import { Fragment, useMemo, useState, type FormEvent } from 'react'
+import { Activity, Archive, Check, CreditCard, Edit3, LayoutDashboard, Power, Search, Users, X } from 'lucide-react'
 import { DashboardShell, Metric, SectionHeading } from '../../layouts/DashboardShell'
+import { ApiError, apiRequest } from '../../services/api'
 import type { PlatformWorkspace } from '../../types'
 
 type View = 'overview' | 'landlords' | 'subscriptions' | 'activity'
@@ -13,7 +14,61 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
 }) {
   const [active, setActive] = useState<View>('overview')
   const [query, setQuery] = useState('')
-  const landlords = useMemo(() => workspace.landlords.filter((item) => `${item.name} ${item.email} ${item.plan}`.toLowerCase().includes(query.toLowerCase())), [workspace.landlords, query])
+  const [editingId, setEditingId] = useState('')
+  const [editForm, setEditForm] = useState({ name: '', email: '', username: '' })
+  const [busyId, setBusyId] = useState('')
+  const [feedback, setFeedback] = useState('')
+  const [error, setError] = useState('')
+  const landlords = useMemo(() => workspace.landlords.filter((item) => `${item.name} ${item.email} ${item.username || ''} ${item.plan}`.toLowerCase().includes(query.toLowerCase())), [workspace.landlords, query])
+  const startEditing = (item: PlatformWorkspace['landlords'][number]) => {
+    setEditingId(item.id)
+    setEditForm({ name: item.name, email: item.email, username: item.username || '' })
+    setFeedback('')
+    setError('')
+  }
+  const saveLandlord = async (event: FormEvent<HTMLFormElement>, landlordId: string) => {
+    event.preventDefault()
+    setBusyId(landlordId)
+    setFeedback('')
+    setError('')
+    try {
+      const result = await apiRequest<{ message: string }>(`/platform-admin/landlords/${encodeURIComponent(landlordId)}`, {
+        method: 'PUT',
+        body: JSON.stringify(editForm)
+      })
+      setEditingId('')
+      setFeedback(result.message)
+      onRefresh()
+    } catch (actionError) {
+      setError(actionError instanceof ApiError ? actionError.message : actionError instanceof Error ? actionError.message : 'Could not update landlord.')
+    } finally {
+      setBusyId('')
+    }
+  }
+  const changeStatus = async (item: PlatformWorkspace['landlords'][number], status: 'active' | 'deactivated' | 'archived') => {
+    const action = status === 'archived' ? 'archive' : status === 'active' ? 'activate or restore' : 'deactivate'
+    const details = status === 'archived'
+      ? 'This will block sign-in but retain the landlord and all associated records. Continue?'
+      : status === 'deactivated'
+        ? 'This will block sign-in for the landlord and their workspace users. All data will be retained. Continue?'
+        : 'This will restore access to the landlord workspace. Continue?'
+    if (!window.confirm(`${action[0].toUpperCase()}${action.slice(1)} ${item.name}? ${details}`)) return
+    setBusyId(item.id)
+    setFeedback('')
+    setError('')
+    try {
+      const result = await apiRequest<{ message: string }>(`/platform-admin/landlords/${encodeURIComponent(item.id)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status })
+      })
+      setFeedback(result.message)
+      onRefresh()
+    } catch (actionError) {
+      setError(actionError instanceof ApiError ? actionError.message : actionError instanceof Error ? actionError.message : 'Could not change landlord status.')
+    } finally {
+      setBusyId('')
+    }
+  }
   const nav = [
     { id: 'overview' as const, label: 'Platform overview', icon: <LayoutDashboard size={17} /> },
     { id: 'landlords' as const, label: 'Landlord accounts', icon: <Users size={17} /> },
@@ -36,7 +91,38 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
         <section className="panel"><SectionHeading title="Recent activity" /><div className="activity-list">{workspace.recentActivity.slice(0, 6).map((event) => <div className="activity-row" key={event.id}><strong>{event.action}</strong><span>{event.actorName} · {new Date(event.createdAt).toLocaleString()}</span></div>)}</div></section>
       </div>
     </main>}
-    {active === 'landlords' && <section className="panel"><SectionHeading title="Landlord accounts" description="Search account health without exposing tenant-level data." action={<label className="search-control"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search landlords" /></label>} /><div className="table-wrap"><table><thead><tr><th>Landlord</th><th>Plan</th><th>Status</th><th>Properties</th><th>Units</th><th>Tenants</th></tr></thead><tbody>{landlords.map((item) => <tr key={item.id}><td><strong>{item.name}</strong><small>{item.email}</small></td><td>{item.plan}</td><td><span className={`status-badge ${item.subscriptionStatus}`}>{item.subscriptionStatus}</span></td><td>{item.properties}</td><td>{item.units}</td><td>{item.tenants}</td></tr>)}</tbody></table></div></section>}
+    {active === 'landlords' && <section className="panel">
+      <SectionHeading title="Landlord accounts" description="Edit account details, manage workspace access, or archive an account while retaining its records." action={<label className="search-control"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search landlords" /></label>} />
+      {feedback && <p className="form-context" role="status">{feedback}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="table-wrap"><table><thead><tr><th>Landlord</th><th>Username</th><th>Account access</th><th>Plan</th><th>Subscription</th><th>Properties</th><th>Units</th><th>Tenants</th><th>Actions</th></tr></thead><tbody>{landlords.map((item) => {
+        const accountStatus = item.accountStatus || 'active'
+        const disabled = busyId === item.id || loading
+        return <Fragment key={item.id}>
+          <tr>
+            <td><strong>{item.name}</strong><small>{item.email}</small></td>
+            <td>{item.username || '—'}</td>
+            <td><span className={`status-badge ${accountStatus === 'active' ? 'active' : 'expired'}`}>{accountStatus}</span></td>
+            <td>{item.plan}</td>
+            <td><span className={`status-badge ${item.subscriptionStatus}`}>{item.subscriptionStatus}</span></td>
+            <td>{item.properties}</td><td>{item.units}</td><td>{item.tenants}</td>
+            <td><div className="row-actions">
+              <button className="icon-button" title="Edit landlord" aria-label={`Edit ${item.name}`} disabled={disabled} onClick={() => startEditing(item)}><Edit3 size={16} /></button>
+              {accountStatus === 'active'
+                ? <button className="icon-button" title="Deactivate landlord" aria-label={`Deactivate ${item.name}`} disabled={disabled} onClick={() => void changeStatus(item, 'deactivated')}><Power size={16} /></button>
+                : <button className="icon-button" title={accountStatus === 'archived' ? 'Restore landlord' : 'Activate landlord'} aria-label={`${accountStatus === 'archived' ? 'Restore' : 'Activate'} ${item.name}`} disabled={disabled} onClick={() => void changeStatus(item, 'active')}><Check size={16} /></button>}
+              {accountStatus !== 'archived' && <button className="icon-button danger" title="Archive landlord" aria-label={`Archive ${item.name}`} disabled={disabled} onClick={() => void changeStatus(item, 'archived')}><Archive size={16} /></button>}
+            </div></td>
+          </tr>
+          {editingId === item.id && <tr><td colSpan={9}><form className="form-grid four-columns" onSubmit={(event) => void saveLandlord(event, item.id)}>
+            <label><span>Landlord name</span><input required minLength={2} value={editForm.name} onChange={(event) => setEditForm({ ...editForm, name: event.target.value })} /></label>
+            <label><span>Email</span><input required type="email" value={editForm.email} onChange={(event) => setEditForm({ ...editForm, email: event.target.value })} /></label>
+            <label><span>Username</span><input required minLength={3} value={editForm.username} onChange={(event) => setEditForm({ ...editForm, username: event.target.value })} /></label>
+            <div className="row-actions"><button className="primary-button" type="submit" disabled={disabled}><Check size={16} /> Save</button><button className="secondary-button" type="button" disabled={disabled} onClick={() => setEditingId('')}><X size={16} /> Cancel</button></div>
+          </form></td></tr>}
+        </Fragment>
+      })}</tbody></table></div>
+    </section>}
     {active === 'subscriptions' && <section className="panel"><SectionHeading title="Subscription payments" description="Monitor platform billing outcomes." /><div className="table-wrap"><table><thead><tr><th>Date</th><th>Landlord</th><th>Plan</th><th>Amount</th><th>Status</th></tr></thead><tbody>{workspace.subscriptionPayments.map((payment) => <tr key={payment.id}><td>{new Date(payment.createdAt).toLocaleDateString()}</td><td>{workspace.landlords.find((item) => item.id === payment.landlordId)?.name || payment.landlordId}</td><td>{payment.plan}</td><td>KES {payment.amount.toLocaleString()}</td><td>{payment.status}</td></tr>)}</tbody></table></div></section>}
     {active === 'activity' && <section className="panel"><SectionHeading title="Audit activity" description="Platform events are retained for operational accountability." /><div className="activity-list">{workspace.recentActivity.map((event) => <div className="activity-row" key={event.id}><strong>{event.action} · {event.entityType}</strong><span>{event.actorName} ({event.actorRole}) · {new Date(event.createdAt).toLocaleString()}</span></div>)}</div></section>}
   </DashboardShell>

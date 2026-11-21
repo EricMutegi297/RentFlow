@@ -7,7 +7,7 @@ import type { DownloadAction, PaymentCategory, Workspace, WorkspaceAction } from
 
 const month = new Date().toISOString().slice(0, 7)
 
-export function FinanceView({ workspace, locked, onAction, onDownload }: { workspace: Workspace; locked: boolean; onAction: WorkspaceAction; onDownload: DownloadAction }) {
+export function FinanceView({ workspace, locked, onAction, onDownload, onRefresh }: { workspace: Workspace; locked: boolean; onAction: WorkspaceAction; onDownload: DownloadAction; onRefresh: () => void }) {
   const tenantUser = workspace.currentUser.role === 'tenant'
   const activeTenants = workspace.tenants.filter((tenant) => tenant.status !== 'vacated')
   const defaultTenant = tenantUser ? workspace.currentUser.id : activeTenants[0]?.id || ''
@@ -22,7 +22,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
   const [water, setWater] = useState({ tenantId: defaultTenant, month, currentReading: '', previousReading: '' })
   const [garbage, setGarbage] = useState({ tenantId: defaultTenant, month })
   const [invoice, setInvoice] = useState({ tenantId: defaultTenant, month, dueDate: `${month}-05` })
-  const [receiptWatch, setReceiptWatch] = useState<{ knownPaymentIds: string[] } | null>(null)
+  const [receiptWatch, setReceiptWatch] = useState<{ knownPaymentIds: string[]; tenantId: string } | null>(null)
   const [receiptPrompt, setReceiptPrompt] = useState<Workspace['payments'][number] | null>(null)
   const [awaitingMpesaConfirmation, setAwaitingMpesaConfirmation] = useState(false)
   const [receiptCheckError, setReceiptCheckError] = useState('')
@@ -61,15 +61,15 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
     const knownPaymentIds = workspace.payments.map((item) => item.id)
     if (await onAction(path, body)) {
       setPayment({ ...payment, amount: '', reference: '' })
-      if (tenantUser && paymentMode === 'mpesa' && !payForOtherTenant) {
+      if (paymentMode === 'mpesa' && (!tenantUser || !payForOtherTenant)) {
         setAwaitingMpesaConfirmation(true)
-        setReceiptWatch({ knownPaymentIds })
+        setReceiptWatch({ knownPaymentIds, tenantId: payment.tenantId })
       }
     }
   }
 
   useEffect(() => {
-    if (!receiptWatch || !tenantUser) return
+    if (!receiptWatch) return
     let active = true
     let checking = false
     const knownPaymentIds = new Set(receiptWatch.knownPaymentIds)
@@ -81,7 +81,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
         if (!active) return
         setReceiptCheckError('')
         const completedPayment = result.workspace.payments
-          .filter((item) => item.tenantId === workspace.currentUser.id)
+          .filter((item) => item.tenantId === receiptWatch.tenantId)
           .filter((item) => !knownPaymentIds.has(item.id))
           .filter((item) => (item.status || 'completed') === 'completed')
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
@@ -89,6 +89,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
           setReceiptPrompt(completedPayment)
           setReceiptWatch(null)
           setAwaitingMpesaConfirmation(false)
+          onRefresh()
         }
       } catch (error) {
         if (active) setReceiptCheckError(error instanceof Error ? error.message : 'Could not check payment status.')
@@ -110,7 +111,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
       window.clearInterval(interval)
       window.clearTimeout(timeout)
     }
-  }, [receiptWatch, tenantUser, workspace.currentUser.id])
+  }, [onRefresh, receiptWatch])
 
   const loadPreview = async () => {
     if (!payment.tenantId) return
@@ -178,6 +179,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
           {workspace.paymentMethods.mpesa && <button className={paymentMode === 'mpesa' ? 'active' : ''} onClick={() => setPaymentMode('mpesa')}>M-Pesa STK</button>}
           {workspace.paymentMethods.card && <button className={paymentMode === 'card' ? 'active' : ''} onClick={() => setPaymentMode('card')}>Bank card</button>}
         </div>}
+      {!tenantUser && paymentMode === 'manual' && <p className="form-context">For M-Pesa paid directly to the Till or Paybill without an STK prompt, verify the receipt, choose “M-Pesa manual,” and enter its receipt code as the reference. Direct payments are not automatically matched by this system.</p>}
       {tenantUser && !workspace.paymentMethods.mpesa && !workspace.paymentMethods.card && <p className="form-context">Your landlord has not enabled an online payment method yet. Please contact them for payment instructions.</p>}
       <div className="form-grid four-columns">
         {tenantUser && payForOtherTenant && <label><span>Tenant to pay for</span><select value={payment.tenantId} onChange={(event) => { setPayment({ ...payment, tenantId: event.target.value }); setPreview(null) }}><option value="">Select tenant</option>{payees.filter((tenant) => tenant.id !== workspace.currentUser.id).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.fullName}</option>)}</select></label>}

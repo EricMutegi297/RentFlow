@@ -100,6 +100,7 @@ const landlordSchema = new Schema<Landlord>({
   email: { type: String, required: true, trim: true, lowercase: true },
   password: { type: String, required: true },
   role: { type: String, required: true, enum: ['landlord'] },
+  accountStatus: { type: String, enum: ['active', 'deactivated', 'archived'], default: 'active' },
   createdAt: { type: String, required: true },
   trialEndsAt: { type: String, required: true },
   subscriptionStatus: { type: String, required: true, enum: ['trial', 'active', 'expired'] },

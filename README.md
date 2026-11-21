@@ -7,7 +7,7 @@ Nyumbara is a role-based rental operations system for landlord admins, caretaker
 - Signed sessions, bcrypt password hashing, role authorization, rate limiting, and audit history
 - Property and unit create, update, delete, pricing, occupancy, and caretaker assignment
 - Caretaker accounts with property-scoped permissions
-- Tenant registration, lease updates, unit transfers, deposits, documents, and move-out workflow
+- Tenant registration and CSV import, lease updates, unit transfers, deposits, documents, and move-out workflow
 - Rent, water, and optional garbage collection balances and payments
 - Water meter readings with consumption and rate-based billing
 - Manual payments and Safaricom Daraja M-Pesa STK Push integration
@@ -15,6 +15,24 @@ Nyumbara is a role-based rental operations system for landlord admins, caretaker
 - Maintenance priorities, assignments, statuses, comments, and tenant reporting
 - Targeted notices with tenant read tracking
 - Trial and M-Pesa subscription billing
+
+## Monthly subscription pricing
+
+Pricing is calculated separately for each property using its total recorded unit count, whether units are occupied or vacant:
+
+| Units in a property | Tier | Monthly price |
+|---:|---|---:|
+| 1–4 | Free | KES 0 |
+| 5–20 | Basic | KES 1,599 |
+| 21–50 | Standard | KES 3,999 |
+| 51–100 | Premium | KES 5,999 |
+| More than 100 | Enterprise | Contact us for a quote |
+
+For landlords with more than one property, the 10% multi-property discount is applied once to the sum of the monthly property prices. The discounted total is rounded to the nearest shilling. New subscriptions are billed monthly. Enterprise quotes are available at +254702980332 or erickmuthomi297@gmail.com.
+
+New landlord signups receive a two-month (60-day) free trial. This change applies to new signups; existing trial end dates are not extended.
+
+Landlords and caretakers can bulk-import up to 100 tenants at a time from the Tenants screen. Download the CSV template to include the correct property and vacant-unit IDs; each row is validated independently, and each imported tenant receives a password-setup invitation by email. Imports require tenant names, username, ID number, phone, email, monthly rent, and an available unit within the user's property permissions.
 
 ## Architecture
 
@@ -161,6 +179,8 @@ MPESA_PLATFORM_TRANSACTION_TYPE=CustomerBuyGoodsOnline
 ```
 
 Subscription payments are blocked with a clear configuration message until all platform credentials are present; they never fall back to simulation.
+
+Tenant payments initiated through a Nyumbara STK prompt are applied after Safaricom confirms the callback, then the tenant's workspace refreshes to show the updated balances. A tenant who pays directly to a Till or PayBill without an STK prompt is not automatically matched by the current integration. A landlord or caretaker must verify the M-Pesa receipt and record it under **Billing & payments → Manual entry**, selecting **M-Pesa manual** and entering the receipt code as the reference. The system then updates the balance immediately, and the tenant workspace refreshes automatically while the tenant is signed in.
 
 ## Card payments
 
