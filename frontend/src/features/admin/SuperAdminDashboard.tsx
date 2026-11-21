@@ -6,6 +6,62 @@ import type { PlatformWorkspace } from '../../types'
 
 type View = 'overview' | 'landlords' | 'subscriptions' | 'activity'
 
+type SubscriptionTier = 'free-trial' | 'free' | 'basic' | 'standard' | 'premium' | 'enterprise'
+
+const subscriptionTierLabels: Record<SubscriptionTier, string> = {
+  'free-trial': 'Free trial',
+  free: 'Free',
+  basic: 'Basic',
+  standard: 'Standard',
+  premium: 'Premium',
+  enterprise: 'Enterprise'
+}
+
+function normalizeStatus(status: string) {
+  return status.trim().toLowerCase().replace(/[\s_]+/g, '-')
+}
+
+function statusTone(status: string) {
+  const tones: Record<string, string> = {
+    active: 'active',
+    trial: 'trial',
+    completed: 'completed',
+    paid: 'completed',
+    pending: 'pending',
+    issued: 'pending',
+    failed: 'failed',
+    expired: 'expired',
+    deactivated: 'deactivated',
+    archived: 'archived',
+    simulated: 'simulated'
+  }
+  return tones[normalizeStatus(status)] || 'neutral'
+}
+
+function statusLabel(status: string) {
+  return normalizeStatus(status).replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+function tierForUnitCount(units: number): Exclude<SubscriptionTier, 'free-trial'> {
+  if (units <= 4) return 'free'
+  if (units <= 20) return 'basic'
+  if (units <= 50) return 'standard'
+  if (units <= 100) return 'premium'
+  return 'enterprise'
+}
+
+function landlordTiers(landlord: PlatformWorkspace['landlords'][number]): SubscriptionTier[] {
+  if (landlord.plan.toLowerCase() === 'free-trial') return ['free-trial']
+  const tiers = landlord.subscriptionTiers?.length
+    ? landlord.subscriptionTiers
+    : [tierForUnitCount(landlord.units)]
+  return [...new Set(tiers)]
+}
+
+function paymentPlanLabel(plan: string) {
+  return plan.trim().replace(/[-_]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
 export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }: {
   workspace: PlatformWorkspace
   onRefresh: () => void
@@ -20,6 +76,9 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState('')
   const landlords = useMemo(() => workspace.landlords.filter((item) => `${item.name} ${item.email} ${item.username || ''} ${item.plan}`.toLowerCase().includes(query.toLowerCase())), [workspace.landlords, query])
+  const completedPayments = workspace.subscriptionPayments.filter((payment) => ['completed', 'paid'].includes(normalizeStatus(payment.status)))
+  const pendingPayments = workspace.subscriptionPayments.filter((payment) => ['pending', 'issued'].includes(normalizeStatus(payment.status)))
+  const failedPayments = workspace.subscriptionPayments.filter((payment) => ['failed', 'expired'].includes(normalizeStatus(payment.status)))
   const startEditing = (item: PlatformWorkspace['landlords'][number]) => {
     setEditingId(item.id)
     setEditForm({ name: item.name, email: item.email, username: item.username || '' })
@@ -95,17 +154,20 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
       <SectionHeading title="Landlord accounts" description="Edit account details, manage workspace access, or archive an account while retaining its records." action={<label className="search-control"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search landlords" /></label>} />
       {feedback && <p className="form-context" role="status">{feedback}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="table-wrap"><table><thead><tr><th>Landlord</th><th>Username</th><th>Account access</th><th>Plan</th><th>Subscription</th><th>Properties</th><th>Units</th><th>Tenants</th><th>Actions</th></tr></thead><tbody>{landlords.map((item) => {
+      <div className="table-wrap platform-table-wrap"><table className="platform-table platform-landlord-table"><thead><tr><th>Landlord</th><th>Username</th><th>Account access</th><th>Plan</th><th>Subscription</th><th>Properties</th><th>Units</th><th>Tenants</th><th>Actions</th></tr></thead><tbody>{landlords.length === 0
+        ? <tr><td className="platform-empty-cell" colSpan={9}>{query ? 'No landlords match your search.' : 'No landlord accounts are available.'}</td></tr>
+        : landlords.map((item) => {
         const accountStatus = item.accountStatus || 'active'
         const disabled = busyId === item.id || loading
+        const tiers = landlordTiers(item)
         return <Fragment key={item.id}>
           <tr>
-            <td><strong>{item.name}</strong><small>{item.email}</small></td>
+            <td className="platform-landlord-cell"><strong>{item.name}</strong><small>{item.email}</small></td>
             <td>{item.username || '—'}</td>
-            <td><span className={`status-badge ${accountStatus === 'active' ? 'active' : 'expired'}`}>{accountStatus}</span></td>
-            <td>{item.plan}</td>
-            <td><span className={`status-badge ${item.subscriptionStatus}`}>{item.subscriptionStatus}</span></td>
-            <td>{item.properties}</td><td>{item.units}</td><td>{item.tenants}</td>
+            <td><span className={`status-badge ${statusTone(accountStatus)}`}>{statusLabel(accountStatus)}</span></td>
+            <td><div className="platform-tier-list">{tiers.map((tier) => <span className={`plan-tier-badge tier-${tier}`} key={tier}>{subscriptionTierLabels[tier]}</span>)}</div></td>
+            <td><span className={`status-badge ${statusTone(item.subscriptionStatus)}`}>{statusLabel(item.subscriptionStatus)}</span></td>
+            <td className="platform-count-cell">{item.properties}</td><td className="platform-count-cell">{item.units}</td><td className="platform-count-cell">{item.tenants}</td>
             <td><div className="row-actions">
               <button className="icon-button" title="Edit landlord" aria-label={`Edit ${item.name}`} disabled={disabled} onClick={() => startEditing(item)}><Edit3 size={16} /></button>
               {accountStatus === 'active'
@@ -123,7 +185,32 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
         </Fragment>
       })}</tbody></table></div>
     </section>}
-    {active === 'subscriptions' && <section className="panel"><SectionHeading title="Subscription payments" description="Monitor platform billing outcomes." /><div className="table-wrap"><table><thead><tr><th>Date</th><th>Landlord</th><th>Plan</th><th>Amount</th><th>Status</th></tr></thead><tbody>{workspace.subscriptionPayments.map((payment) => <tr key={payment.id}><td>{new Date(payment.createdAt).toLocaleDateString()}</td><td>{workspace.landlords.find((item) => item.id === payment.landlordId)?.name || payment.landlordId}</td><td>{payment.plan}</td><td>KES {payment.amount.toLocaleString()}</td><td>{payment.status}</td></tr>)}</tbody></table></div></section>}
+    {active === 'subscriptions' && <section className="panel platform-subscriptions-panel">
+      <SectionHeading title="Subscription payments" description="Review payment outcomes alongside each landlord’s current portfolio tier." />
+      <div className="metrics-grid compact platform-payment-metrics">
+        <Metric label="Payment records" value={workspace.subscriptionPayments.length} detail="All recorded attempts" />
+        <Metric label="Successful" value={completedPayments.length} detail="Payments completed" />
+        <Metric label="Pending" value={pendingPayments.length} detail="Awaiting confirmation" />
+        <Metric label="Failed" value={failedPayments.length} detail="Requires review" />
+      </div>
+      <div className="table-wrap platform-table-wrap"><table className="platform-table platform-payment-table"><thead><tr><th>Date</th><th>Landlord</th><th>Plan</th><th>Amount</th><th>Status</th></tr></thead><tbody>{workspace.subscriptionPayments.length === 0
+        ? <tr><td className="platform-empty-cell" colSpan={5}>No subscription payments have been recorded yet.</td></tr>
+        : workspace.subscriptionPayments.map((payment) => {
+          const landlord = workspace.landlords.find((item) => item.id === payment.landlordId)
+          const tiers = landlord ? landlordTiers(landlord) : []
+          return <tr key={payment.id}>
+            <td className="platform-date-cell">{Number.isNaN(new Date(payment.createdAt).getTime()) ? '—' : new Intl.DateTimeFormat('en-KE', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(payment.createdAt))}</td>
+            <td className="platform-landlord-cell"><strong>{landlord?.name || 'Unknown landlord'}</strong><small>{landlord?.email || payment.landlordId}</small></td>
+            <td><div className="platform-payment-plan">{tiers.length > 0
+              ? <div className="platform-tier-list">{tiers.map((tier) => <span className={`plan-tier-badge tier-${tier}`} key={tier}>{subscriptionTierLabels[tier]}</span>)}</div>
+              : <span className="plan-tier-badge tier-free">{paymentPlanLabel(payment.plan)}</span>}
+              {payment.plan.toLowerCase() !== 'free-trial' && <small>{paymentPlanLabel(payment.plan)} billing</small>}
+            </div></td>
+            <td className="platform-amount-cell">KES {payment.amount.toLocaleString('en-KE')}</td>
+            <td><span className={`status-badge ${statusTone(payment.status)}`}>{statusLabel(payment.status)}</span></td>
+          </tr>
+        })}</tbody></table></div>
+    </section>}
     {active === 'activity' && <section className="panel"><SectionHeading title="Audit activity" description="Platform events are retained for operational accountability." /><div className="activity-list">{workspace.recentActivity.map((event) => <div className="activity-row" key={event.id}><strong>{event.action} · {event.entityType}</strong><span>{event.actorName} ({event.actorRole}) · {new Date(event.createdAt).toLocaleString()}</span></div>)}</div></section>}
   </DashboardShell>
 }

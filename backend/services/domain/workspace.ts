@@ -541,19 +541,24 @@ export function buildPlatformWorkspace(db: DatabaseShape, actor: { id: string; n
           subscriptions: db.subscriptionPayments.filter((payment) => payment.status === 'completed').reduce((sum, payment) => sum + payment.amount, 0),
           openMaintenance: db.maintenanceIssues.filter((issue) => issue.status !== 'resolved').length
         },
-        landlords: db.landlords.map((landlord) => ({
-          id: landlord.id,
-          name: landlord.name,
-          email: landlord.email,
-          username: landlord.username,
-          plan: landlord.plan,
-          subscriptionStatus: landlord.subscriptionStatus,
-          accountStatus: landlord.accountStatus || 'active',
-          createdAt: landlord.createdAt,
-          properties: db.properties.filter((property) => property.landlordId === landlord.id).length,
-          tenants: activeTenants.filter((tenant) => tenant.landlordId === landlord.id).length,
-          units: db.properties.filter((property) => property.landlordId === landlord.id).reduce((sum, property) => sum + property.units.length, 0)
-        })),
+        landlords: db.landlords.map((landlord) => {
+          const landlordProperties = db.properties.filter((property) => property.landlordId === landlord.id);
+          const subscriptionPricing = calculateSubscriptionPricing(landlordProperties);
+          return {
+            id: landlord.id,
+            name: landlord.name,
+            email: landlord.email,
+            username: landlord.username,
+            plan: landlord.plan,
+            subscriptionTiers: subscriptionPricing.properties.map((property) => property.tier),
+            subscriptionStatus: landlord.subscriptionStatus,
+            accountStatus: landlord.accountStatus || 'active',
+            createdAt: landlord.createdAt,
+            properties: landlordProperties.length,
+            tenants: activeTenants.filter((tenant) => tenant.landlordId === landlord.id).length,
+            units: landlordProperties.reduce((sum, property) => sum + property.units.length, 0)
+          };
+        }),
         subscriptionPayments: db.subscriptionPayments.map((payment) => ({
           id: payment.id,
           landlordId: payment.landlordId,

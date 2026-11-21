@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseShape, Landlord } from '../../models/store';
-import { Actor, buildWorkspace, canAccessLockedWorkspace, canManageProperty } from './workspace';
+import { Actor, buildPlatformWorkspace, buildWorkspace, canAccessLockedWorkspace, canManageProperty } from './workspace';
 import { calculateSubscriptionPricing } from './subscription-pricing';
 
 const landlord: Landlord = {
@@ -139,6 +139,29 @@ test('workspace monthly subscription price reflects all properties and the multi
   assert.equal(workspace.subscriptionPricing?.properties[0].tier, 'basic');
   assert.equal(workspace.subscriptionPricing?.discountAmount, 160);
   assert.equal(workspace.plans[0].amount, 1439);
+});
+
+test('platform landlord plans show the actual tier for each property', () => {
+  const db = database();
+  db.properties[0].units = Array.from({ length: 5 }, (_, index) => ({
+    ...db.properties[0].units[0],
+    id: `shared_unit_${index + 1}`,
+    name: `Unit ${index + 1}`
+  }));
+  db.properties[1].units = Array.from({ length: 61 }, (_, index) => ({
+    ...db.properties[1].units[0],
+    id: `private_unit_${index + 1}`,
+    name: `Unit ${index + 1}`
+  }));
+
+  const workspace = buildPlatformWorkspace(db, {
+    id: 'admin_1',
+    name: 'Platform Admin',
+    role: 'super_admin',
+    landlordId: 'platform'
+  });
+
+  assert.deepEqual(workspace.landlords[0].subscriptionTiers, ['basic', 'premium']);
 });
 
 test('co-owner property management is limited to assigned properties', () => {

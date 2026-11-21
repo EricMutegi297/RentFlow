@@ -291,7 +291,7 @@ export type PlatformWorkspace = {
     subscriptions: number
     openMaintenance: number
   }
-  landlords: Array<{ id: string; name: string; email: string; username?: string; accountStatus: 'active' | 'deactivated' | 'archived'; plan: string; subscriptionStatus: string; createdAt: string; properties: number; tenants: number; units: number }>
+  landlords: Array<{ id: string; name: string; email: string; username?: string; accountStatus: 'active' | 'deactivated' | 'archived'; plan: string; subscriptionTiers?: Array<'free' | 'basic' | 'standard' | 'premium' | 'enterprise'>; subscriptionStatus: string; createdAt: string; properties: number; tenants: number; units: number }>
   subscriptionPayments: Array<{ id: string; landlordId: string; plan: string; amount: number; status: string; createdAt: string }>
   recentActivity: Array<{ id: string; actorName: string; actorRole: UserRole; action: string; entityType: string; details?: string; createdAt: string }>
 }
