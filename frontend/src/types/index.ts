@@ -65,6 +65,7 @@ export type Tenant = {
   email: string
   monthlyRent: number
   balance: number
+  unsettledRentMonths?: Array<{ month: string; amount: number }>
   waterBalance: number
   garbageBalance: number
   depositAmount: number

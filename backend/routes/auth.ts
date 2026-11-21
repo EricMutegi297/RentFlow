@@ -6,6 +6,7 @@ import { AuthenticatedRequest, clearAccessCookie, clearLoginOtpChallenge, create
 import { addDays } from '../utils/trial';
 import { buildPlatformWorkspace, buildWorkspace, getWorkspaceContext, recordAudit } from '../services/domain/workspace';
 import { paymentService } from '../services/domain/payment-service';
+import { reconcileMonthlyRentBalances } from '../services/domain/finance';
 import { email, validationMessage } from '../services/domain/validation';
 import { isEmailConfigured, sendLoginOtp, sendPasswordReset } from '../services/integrations/email';
 
@@ -201,6 +202,7 @@ async function establishSession(
     propertyId: propertyIds?.[0],
     propertyIds
   };
+  reconcileMonthlyRentBalances(db, landlord.id);
   recordAudit(db, actor, 'signed-in', 'session', identity.user.id);
   await writeDbAndWait(db);
   setAccessCookie(res, createAccessToken({ sub: identity.user.id, role: identity.role, landlordId: identity.landlordId }));

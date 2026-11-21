@@ -113,7 +113,11 @@ async function mongoCreatePayment(
         { tenantId: input.tenantId, landlordId: input.landlordId, status: { $ne: 'paid' } },
         { _id: 0 }
       ).session(session).lean().exec();
-      const db = { tenants: [tenant], waterBills, garbageBills, payments: [], tenantInvoices } as unknown as DatabaseShape;
+      const payments = await PaymentModel.find(
+        { tenantId: input.tenantId, landlordId: input.landlordId, status: { $ne: 'failed' } },
+        { _id: 0 }
+      ).session(session).lean<Payment[]>().exec();
+      const db = { tenants: [tenant], waterBills, garbageBills, payments, tenantInvoices } as unknown as DatabaseShape;
       const payment = createCompletedPayment(db, input);
       const audit = auditRecord(actor, 'recorded', 'payment', payment.id, `${payment.category} ${payment.amount}; ${payment.receiptNumber}`);
 
@@ -321,21 +325,23 @@ async function mongoCompleteMpesa(
       const tenant = transaction.tenantId
         ? await TenantModel.findOne({ id: transaction.tenantId, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<Tenant>().exec()
         : null;
-      const [waterBills, garbageBills, landlord, subscriptionPayment, tenantInvoices] = await Promise.all([
+      const [waterBills, garbageBills, landlord, subscriptionPayment, tenantInvoices, payments] = await Promise.all([
         tenant ? WaterBillModel.find({ tenantId: tenant.id, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<WaterBill[]>().exec() : [],
         tenant ? GarbageBillModel.find({ tenantId: tenant.id, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<GarbageBill[]>().exec() : [],
         transaction.purpose === 'subscription' ? LandlordModel.findOne({ id: transaction.landlordId }, { _id: 0 }).session(session).lean<Landlord>().exec() : null,
         SubscriptionPaymentModel.findOne({ transactionId: transaction.id }, { _id: 0 }).session(session).lean().exec(),
-        transaction.tenantId ? TenantInvoiceModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean().exec() : []
+        transaction.tenantId ? TenantInvoiceModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean().exec() : [],
+        transaction.tenantId ? PaymentModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'failed' } }, { _id: 0 }).session(session).lean<Payment[]>().exec() : []
       ]);
       const subscriptionInvoice = subscriptionPayment
         ? await SubscriptionInvoiceModel.findOne({ id: subscriptionPayment.invoiceId }, { _id: 0 }).session(session).lean().exec()
         : null;
+      const previousPaymentIds = new Set(payments.map((payment) => payment.id));
       const db = {
         tenants: tenant ? [tenant] : [],
         waterBills,
         garbageBills,
-        payments: [],
+        payments,
         landlords: landlord ? [landlord] : [],
         subscriptionPayments: subscriptionPayment ? [subscriptionPayment] : [],
         subscriptionInvoices: subscriptionInvoice ? [subscriptionInvoice] : []
@@ -343,6 +349,7 @@ async function mongoCompleteMpesa(
       } as unknown as DatabaseShape;
 
       applyMpesaCallbackResult(db, transaction, receiptNumber, resultDescription, succeeded, completedAt);
+      const newPayments = db.payments.filter((payment) => !previousPaymentIds.has(payment.id));
 
       if (!succeeded) {
         if (subscriptionPayment) subscriptionPayment.status = 'failed';
@@ -352,7 +359,7 @@ async function mongoCompleteMpesa(
       if (tenant) await saveById(TenantModel, tenant, session);
       await Promise.all(waterBills.map((bill) => saveById(WaterBillModel, bill, session)));
       await Promise.all(garbageBills.map((bill) => saveById(GarbageBillModel, bill, session)));
-      await Promise.all(db.payments.map((payment) => PaymentModel.create([payment], { session })));
+      await Promise.all(newPayments.map((payment) => PaymentModel.create([payment], { session })));
       const ledgerEntries = db.ledgerEntries || [];
       await Promise.all(ledgerEntries.map((entry) => saveById(LedgerEntryModel, entry, session)));
       if (landlord) await saveById(LandlordModel, landlord, session);
@@ -361,11 +368,11 @@ async function mongoCompleteMpesa(
       await Promise.all((db.tenantInvoices || []).map((invoice) => saveById(TenantInvoiceModel, invoice, session)));
 
       result = {
-        value: { transaction, payments: db.payments },
+        value: { transaction, payments: newPayments },
         patch: {
           mpesaTransactions: [transaction],
           ...(tenant ? { tenants: [tenant] } : {}),
-          payments: db.payments,
+          payments: newPayments,
           ledgerEntries,
           waterBills,
           garbageBills,
@@ -445,20 +452,22 @@ async function mongoCompleteCardPayment(
 
       transaction.providerTransactionId = providerTransactionId;
       transaction.resultDescription = resultDescription;
-      const [tenant, waterBills, garbageBills, tenantInvoices] = await Promise.all([
+      const [tenant, waterBills, garbageBills, tenantInvoices, payments] = await Promise.all([
         TenantModel.findOne({ id: transaction.tenantId, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<Tenant>().exec(),
         WaterBillModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean<WaterBill[]>().exec(),
         GarbageBillModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean<GarbageBill[]>().exec(),
-        TenantInvoiceModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean().exec()
+        TenantInvoiceModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean().exec(),
+        PaymentModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'failed' } }, { _id: 0 }).session(session).lean<Payment[]>().exec()
       ]);
       if (!tenant) throw new Error('Card payment transaction has no valid tenant.');
 
+      const previousPaymentIds = new Set(payments.map((payment) => payment.id));
       const db = {
         tenants: [tenant],
         waterBills,
         garbageBills,
         tenantInvoices,
-        payments: [],
+        payments,
         ledgerEntries: []
       } as unknown as DatabaseShape;
       if (succeeded) {
@@ -468,7 +477,7 @@ async function mongoCompleteCardPayment(
         transaction.status = 'failed';
         transaction.completedAt = completedAt;
       }
-      const payments = db.payments;
+      const newPayments = db.payments.filter((payment) => !previousPaymentIds.has(payment.id));
       const ledgerEntries = db.ledgerEntries || [];
       const auditActor: PaymentActor = {
         id: transaction.initiatedById,
@@ -487,17 +496,17 @@ async function mongoCompleteCardPayment(
       await saveById(TenantModel, tenant, session);
       await Promise.all(waterBills.map((bill) => saveById(WaterBillModel, bill, session)));
       await Promise.all(garbageBills.map((bill) => saveById(GarbageBillModel, bill, session)));
-      await Promise.all(payments.map((payment) => PaymentModel.create([payment], { session })));
+      await Promise.all(newPayments.map((payment) => PaymentModel.create([payment], { session })));
       await Promise.all(ledgerEntries.map((entry) => saveById(LedgerEntryModel, entry, session)));
       await Promise.all((db.tenantInvoices || []).map((invoice) => saveById(TenantInvoiceModel, invoice, session)));
       await AuditLogModel.create([audit], { session });
 
       result = {
-        value: { transaction, payments },
+        value: { transaction, payments: newPayments },
         patch: {
           cardPaymentTransactions: [transaction],
           tenants: [tenant],
-          payments,
+          payments: newPayments,
           ledgerEntries,
           waterBills,
           garbageBills,

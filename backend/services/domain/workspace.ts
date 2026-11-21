@@ -16,6 +16,7 @@ import {
 import { AuthClaims, AuthenticatedRequest } from '../../middleware/security';
 import { getAccessMeta } from '../../utils/trial';
 import { platformMpesaPaymentInfo } from '../integrations/mpesa';
+import { getUnsettledRentMonths, reconcileMonthlyRentBalances } from './finance';
 
 export type WorkspaceRole = Exclude<UserRole, 'super_admin'>;
 export type Actor = {
@@ -247,7 +248,8 @@ export function getWorkspaceContext(req: AuthenticatedRequest, res: Response): W
   }
 
   const access = getAccessMeta(landlord);
-  if (landlord.subscriptionStatus !== access.status) {
+  const rentBalancesChanged = reconcileMonthlyRentBalances(db, landlord.id);
+  if (landlord.subscriptionStatus !== access.status || rentBalancesChanged) {
     landlord.subscriptionStatus = access.status;
     writeDb(db);
   }
@@ -436,7 +438,10 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
       depositsHeld: tenants.filter((tenant) => tenant.status !== 'vacated').reduce((sum, tenant) => sum + Number(tenant.depositBalance || 0), 0)
     },
     properties,
-    tenants: tenants.map((tenant) => sanitizeTenant(tenant as Tenant)),
+    tenants: tenants.map((tenant) => ({
+      ...sanitizeTenant(tenant as Tenant),
+      unsettledRentMonths: getUnsettledRentMonths(tenant as Tenant, payments)
+    })),
     caretakers: caretakers.map(sanitizeCaretaker),
     payments,
     ledgerEntries: (db.ledgerEntries || []).filter((entry) => entry.landlordId === landlord.id && tenantIds.includes(entry.tenantId)).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
