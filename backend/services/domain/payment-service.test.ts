@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseShape } from '../../models/store';
-import { PaymentService } from './payment-service';
+import { createSubscriptionInvoice } from './finance';
+import { applyMpesaCallbackResult, PaymentService } from './payment-service';
 
 function database(): DatabaseShape {
   return {
@@ -73,6 +74,51 @@ test('concurrent duplicate M-Pesa callbacks allocate a payment only once in loca
   assert.equal(state.tenants[0].balance, 0);
   assert.equal(state.payments.length, 1);
   assert.equal(state.payments[0].checkoutRequestId, 'checkout_1');
+});
+
+test('a successful claimed M-Pesa subscription callback activates the landlord', () => {
+  const db = database();
+  const landlord = {
+    id: 'landlord_1',
+    name: 'Owner',
+    email: 'owner@example.com',
+    password: 'hash',
+    role: 'landlord' as const,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    trialEndsAt: '2026-01-02T00:00:00.000Z',
+    subscriptionStatus: 'expired' as const,
+    plan: 'free-trial' as const
+  };
+  db.landlords.push(landlord);
+  const transaction = {
+    id: 'subscription_mpesa_1',
+    landlordId: landlord.id,
+    purpose: 'subscription' as const,
+    plan: 'monthly' as const,
+    amount: 5,
+    phone: '254712345678',
+    initiatedById: landlord.id,
+    initiatedByRole: 'landlord' as const,
+    initiatedByName: landlord.name,
+    checkoutRequestId: 'subscription_checkout_1',
+    status: 'pending' as const,
+    createdAt: '2026-01-01T00:00:00.000Z'
+  };
+  db.mpesaTransactions.push(transaction);
+  const { payment, invoice } = createSubscriptionInvoice(db, {
+    landlordId: landlord.id,
+    plan: 'monthly',
+    amount: 5,
+    phone: transaction.phone,
+    transactionId: transaction.id
+  });
+
+  applyMpesaCallbackResult(db, transaction, 'RECEIPT1', 'Success', true, '2026-01-01T00:05:00.000Z');
+
+  assert.equal(landlord.subscriptionStatus, 'active');
+  assert.equal(transaction.status, 'completed');
+  assert.equal(payment.status, 'completed');
+  assert.equal(invoice.status, 'paid');
 });
 
 test('concurrent duplicate card verification credits the tenant only once', async () => {
