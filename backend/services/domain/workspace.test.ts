@@ -141,14 +141,14 @@ test('workspace monthly subscription price reflects all properties and the multi
   assert.equal(workspace.plans[0].amount, 1439);
 });
 
-test('platform landlord plans show the actual tier for each property', () => {
+test('platform workspace exposes each landlord tier and the discounted monthly amount', () => {
   const db = database();
   db.properties[0].units = Array.from({ length: 5 }, (_, index) => ({
     ...db.properties[0].units[0],
     id: `shared_unit_${index + 1}`,
     name: `Unit ${index + 1}`
   }));
-  db.properties[1].units = Array.from({ length: 61 }, (_, index) => ({
+  db.properties[1].units = Array.from({ length: 21 }, (_, index) => ({
     ...db.properties[1].units[0],
     id: `private_unit_${index + 1}`,
     name: `Unit ${index + 1}`
@@ -161,7 +161,12 @@ test('platform landlord plans show the actual tier for each property', () => {
     landlordId: 'platform'
   });
 
-  assert.deepEqual(workspace.landlords[0].subscriptionTiers, ['basic', 'premium']);
+  assert.deepEqual(workspace.landlords[0].subscriptionPricing.properties.map(({ tier, monthlyAmount }) => [tier, monthlyAmount]), [
+    ['basic', 1599],
+    ['standard', 3999]
+  ]);
+  assert.equal(workspace.landlords[0].subscriptionPricing.discountPercent, 10);
+  assert.equal(workspace.landlords[0].subscriptionPricing.total, 5038);
 });
 
 test('co-owner property management is limited to assigned properties', () => {
