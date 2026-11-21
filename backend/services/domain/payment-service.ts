@@ -167,6 +167,23 @@ type CompletionResult = {
   payments: Payment[];
 };
 
+export function applyMpesaCallbackResult(
+  db: DatabaseShape,
+  transaction: MpesaTransaction,
+  receiptNumber: string,
+  resultDescription: string,
+  succeeded: boolean,
+  completedAt: string
+) {
+  if (succeeded) {
+    completeMpesaTransaction(db, transaction, receiptNumber);
+  } else {
+    transaction.status = 'failed';
+    transaction.completedAt = completedAt;
+  }
+  transaction.resultDescription = resultDescription;
+}
+
 async function mongoCompleteMpesa(
   checkoutRequestId: string,
   receiptNumber: string,
@@ -199,11 +216,6 @@ async function mongoCompleteMpesa(
         return;
       }
 
-      transaction.status = nextStatus;
-      transaction.resultDescription = resultDescription;
-      transaction.completedAt = completedAt;
-      if (succeeded) transaction.receiptNumber = receiptNumber;
-
       const tenant = transaction.tenantId
         ? await TenantModel.findOne({ id: transaction.tenantId, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<Tenant>().exec()
         : null;
@@ -228,9 +240,9 @@ async function mongoCompleteMpesa(
         ,tenantInvoices
       } as unknown as DatabaseShape;
 
-      if (succeeded) {
-        completeMpesaTransaction(db, transaction, receiptNumber);
-      } else {
+      applyMpesaCallbackResult(db, transaction, receiptNumber, resultDescription, succeeded, completedAt);
+
+      if (!succeeded) {
         if (subscriptionPayment) subscriptionPayment.status = 'failed';
         if (subscriptionInvoice) subscriptionInvoice.status = 'failed';
       }
@@ -556,13 +568,8 @@ export class PaymentService {
         return { value: { transaction, payments: [] }, patch: {}, processed: false };
       }
       const previousPaymentIds = new Set(db.payments.map((payment) => payment.id));
-      if (succeeded) {
-        completeMpesaTransaction(db, transaction, receiptNumber);
-        transaction.resultDescription = resultDescription;
-      } else {
-        transaction.status = 'failed';
-        transaction.completedAt = new Date().toISOString();
-        transaction.resultDescription = resultDescription;
+      applyMpesaCallbackResult(db, transaction, receiptNumber, resultDescription, succeeded, new Date().toISOString());
+      if (!succeeded) {
         const subscription = db.subscriptionPayments.find((item) => item.transactionId === transaction.id);
         if (subscription) {
           subscription.status = 'failed';
