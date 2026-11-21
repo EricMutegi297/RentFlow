@@ -121,6 +121,104 @@ test('a successful claimed M-Pesa subscription callback activates the landlord',
   assert.equal(invoice.status, 'paid');
 });
 
+test('a later access check repairs a completed M-Pesa callback that missed activation', async () => {
+  let state = database();
+  const landlord = {
+    id: 'landlord_1',
+    name: 'Owner',
+    email: 'owner@example.com',
+    password: 'hash',
+    role: 'landlord' as const,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    trialEndsAt: '2026-01-02T00:00:00.000Z',
+    subscriptionStatus: 'expired' as const,
+    plan: 'free-trial' as const
+  };
+  state.landlords.push(landlord);
+  const transaction = {
+    id: 'subscription_mpesa_2',
+    landlordId: landlord.id,
+    purpose: 'subscription' as const,
+    plan: 'monthly' as const,
+    amount: 5,
+    phone: '254712345678',
+    initiatedById: landlord.id,
+    initiatedByRole: 'landlord' as const,
+    initiatedByName: landlord.name,
+    checkoutRequestId: 'subscription_checkout_2',
+    status: 'completed' as const,
+    receiptNumber: 'RCP123',
+    resultDescription: 'Success',
+    completedAt: '2026-01-01T00:05:00.000Z',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  };
+  state.mpesaTransactions.push(transaction);
+  createSubscriptionInvoice(state, {
+    landlordId: landlord.id,
+    plan: 'monthly',
+    amount: 5,
+    phone: transaction.phone,
+    transactionId: transaction.id
+  });
+  const service = new PaymentService({
+    read: () => structuredClone(state),
+    write: (next) => { state = structuredClone(next); }
+  }, () => false);
+
+  assert.equal(await service.reconcileCompletedSubscription(landlord.id), true);
+  assert.equal(await service.reconcileCompletedSubscription(landlord.id), false);
+  assert.equal(state.landlords[0].subscriptionStatus, 'active');
+  assert.equal(state.subscriptionPayments[0].status, 'completed');
+  assert.equal(state.subscriptionInvoices[0].status, 'paid');
+});
+
+test('a completed callback without a provider receipt cannot restore subscription access', async () => {
+  let state = database();
+  const landlord = {
+    id: 'landlord_1',
+    name: 'Owner',
+    email: 'owner@example.com',
+    password: 'hash',
+    role: 'landlord' as const,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    trialEndsAt: '2026-01-02T00:00:00.000Z',
+    subscriptionStatus: 'expired' as const,
+    plan: 'free-trial' as const
+  };
+  state.landlords.push(landlord);
+  const transaction = {
+    id: 'subscription_mpesa_3',
+    landlordId: landlord.id,
+    purpose: 'subscription' as const,
+    plan: 'monthly' as const,
+    amount: 5,
+    phone: '254712345678',
+    initiatedById: landlord.id,
+    initiatedByRole: 'landlord' as const,
+    initiatedByName: landlord.name,
+    checkoutRequestId: 'subscription_checkout_3',
+    status: 'completed' as const,
+    receiptNumber: 'MPESA-1735689600000',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  };
+  state.mpesaTransactions.push(transaction);
+  createSubscriptionInvoice(state, {
+    landlordId: landlord.id,
+    plan: 'monthly',
+    amount: 5,
+    phone: transaction.phone,
+    transactionId: transaction.id
+  });
+  const service = new PaymentService({
+    read: () => structuredClone(state),
+    write: (next) => { state = structuredClone(next); }
+  }, () => false);
+
+  assert.equal(await service.reconcileCompletedSubscription(landlord.id), false);
+  assert.equal(state.landlords[0].subscriptionStatus, 'expired');
+  assert.equal(state.subscriptionPayments[0].status, 'pending');
+});
+
 test('concurrent duplicate card verification credits the tenant only once', async () => {
   let state = database();
   state.cardPaymentTransactions = [{

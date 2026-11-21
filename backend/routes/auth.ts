@@ -5,6 +5,7 @@ import { createId, DatabaseShape, Landlord, LoginOtpFields, readDb, writeDb, wri
 import { AuthenticatedRequest, clearAccessCookie, clearLoginOtpChallenge, createAccessToken, hashInvitationToken, hashLoginOtp, hashPassword, requireAuth, setAccessCookie, verifyPassword } from '../middleware/security';
 import { addDays } from '../utils/trial';
 import { buildPlatformWorkspace, buildWorkspace, getWorkspaceContext, recordAudit } from '../services/domain/workspace';
+import { paymentService } from '../services/domain/payment-service';
 import { email, validationMessage } from '../services/domain/validation';
 import { isEmailConfigured, sendLoginOtp, sendPasswordReset } from '../services/integrations/email';
 
@@ -509,7 +510,7 @@ router.post('/logout', (_req, res) => {
   res.json({ message: 'Signed out successfully.' });
 });
 
-router.get('/me', requireAuth, (req: AuthenticatedRequest, res) => {
+router.get('/me', requireAuth, async (req: AuthenticatedRequest, res) => {
   if (req.auth?.role === 'super_admin') {
     const db = readDb();
     const admin = db.superAdmins.find((item) => item.id === req.auth?.sub);
@@ -520,8 +521,13 @@ router.get('/me', requireAuth, (req: AuthenticatedRequest, res) => {
     res.json({ workspace: buildPlatformWorkspace(db, { id: admin.id, name: admin.name, role: 'super_admin', landlordId: 'platform' }) });
     return;
   }
-  const context = getWorkspaceContext(req, res);
+  let context = getWorkspaceContext(req, res);
   if (!context) return;
+  if (context.access.locked && ['landlord', 'co_owner', 'caretaker'].includes(context.actor.role)) {
+    await paymentService.reconcileCompletedSubscription(context.landlord.id);
+    context = getWorkspaceContext(req, res);
+    if (!context) return;
+  }
   res.json({ workspace: buildWorkspace(context.db, context.landlord, context.actor) });
 });
 
