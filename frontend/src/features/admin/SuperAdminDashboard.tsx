@@ -148,6 +148,11 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     }
   })
   const maxLandlordCount = Math.max(1, ...landlordGrowthTrend.map((item) => item.count))
+  const landlordGrowthPoints = landlordGrowthTrend.map((item, index) => {
+    const x = 36 + (index * 108.8)
+    const y = 136 - ((item.count / maxLandlordCount) * 112)
+    return { ...item, x, y }
+  })
   const startEditing = (item: PlatformWorkspace['landlords'][number]) => {
     setEditingId(item.id)
     setEditForm({ name: item.name, email: item.email, username: item.username || '' })
@@ -233,13 +238,16 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
         </button>
         <button type="button" className="panel overview-chart-card" onClick={() => setActive('landlords')}>
           <SectionHeading title="Landlord growth" description="Cumulative landlord accounts by month, based on sign-up date." />
-          <div className="trend-chart compact-trend">
-            {landlordGrowthTrend.map((item) => <div className="trend-column" key={item.label}>
-              <strong>{item.count}</strong>
-              <div className="trend-bar-track"><i className="report-bar-color-2" style={{ height: `${Math.max(item.count ? 8 : 3, (item.count / maxLandlordCount) * 100)}%` }} /></div>
-              <span>{item.label}</span>
-            </div>)}
-          </div>
+          <svg className="landlord-growth-chart" viewBox="0 0 600 180" role="img" aria-label="Cumulative landlord account growth by month">
+            <title>Cumulative landlord accounts by month</title>
+            {[24, 80, 136].map((y) => <line className="landlord-growth-gridline" key={y} x1="36" x2="580" y1={y} y2={y} />)}
+            <polyline className="landlord-growth-line" points={landlordGrowthPoints.map(({ x, y }) => `${x},${y}`).join(' ')} />
+            {landlordGrowthPoints.map((item) => <g key={item.label}>
+              <circle className="landlord-growth-point" cx={item.x} cy={item.y} r="4" />
+              <text className="landlord-growth-value" textAnchor="middle" x={item.x} y={Math.max(14, item.y - 10)}>{item.count}</text>
+              <text className="landlord-growth-month" textAnchor="middle" x={item.x} y="164">{item.label}</text>
+            </g>)}
+          </svg>
         </button>
         <button type="button" className="panel overview-chart-card" onClick={() => setActive('activity')}>
           <SectionHeading title="Recent activity" />
