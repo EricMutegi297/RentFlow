@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseShape, Landlord } from '../../models/store';
-import { Actor, buildPlatformWorkspace, buildWorkspace, canAccessLockedWorkspace, canManageProperty } from './workspace';
+import { Actor, buildPlatformWorkspace, buildWorkspace, canAccessLockedWorkspace, canManageProperty, reconcilePropertyOccupancy } from './workspace';
 import { calculateSubscriptionPricing } from './subscription-pricing';
 
 const landlord: Landlord = {
@@ -172,6 +172,31 @@ test('platform workspace exposes each landlord tier and the discounted monthly a
 test('co-owner property management is limited to assigned properties', () => {
   assert.equal(canManageProperty(actor, 'property_shared'), true);
   assert.equal(canManageProperty(actor, 'property_private'), false);
+});
+
+test('property occupancy follows active tenants and clears stale tenant assignments', () => {
+  const db = database();
+  const staleUnit = db.properties[0].units[0];
+  staleUnit.occupied = true;
+  staleUnit.tenantId = 'tenant_missing';
+  db.tenants = db.tenants.filter((tenant) => tenant.id !== 'tenant_shared');
+  db.properties.push({
+    id: 'property_other',
+    landlordId: 'landlord_2',
+    name: 'Other property',
+    location: 'Nairobi',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    units: [{ id: 'unit_other', name: 'Unit 1', occupied: true, tenantId: 'tenant_missing', monthlyRent: 1000, waterRate: 500 }]
+  });
+
+  assert.equal(reconcilePropertyOccupancy(db, landlord.id), true);
+  assert.equal(staleUnit.occupied, false);
+  assert.equal(staleUnit.tenantId, undefined);
+  assert.equal(db.properties[1].units[0].occupied, true);
+  assert.equal(db.properties[1].units[0].tenantId, 'tenant_private');
+  assert.equal(db.properties[2].units[0].occupied, true);
+  assert.equal(db.properties[2].units[0].tenantId, 'tenant_missing');
+  assert.equal(reconcilePropertyOccupancy(db, landlord.id), false);
 });
 
 test('co-owner workspace excludes properties outside the co-ownership assignment', () => {

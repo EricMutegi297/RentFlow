@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { createId, DatabaseShape, Landlord, LoginOtpFields, readDb, writeDb, writeDbAndWait } from '../models/store';
 import { AuthenticatedRequest, clearAccessCookie, clearLoginOtpChallenge, createAccessToken, hashInvitationToken, hashLoginOtp, hashPassword, requireAuth, setAccessCookie, verifyPassword } from '../middleware/security';
 import { addDays, FREE_TRIAL_DAYS } from '../utils/trial';
-import { buildPlatformWorkspace, buildWorkspace, getWorkspaceContext, recordAudit } from '../services/domain/workspace';
+import { buildPlatformWorkspace, buildWorkspace, getWorkspaceContext, reconcilePropertyOccupancy, recordAudit } from '../services/domain/workspace';
 import { paymentService } from '../services/domain/payment-service';
 import { reconcileMonthlyRentBalances } from '../services/domain/finance';
 import { email, validationMessage } from '../services/domain/validation';
@@ -207,6 +207,7 @@ async function establishSession(
     propertyIds
   };
   reconcileMonthlyRentBalances(db, landlord.id);
+  reconcilePropertyOccupancy(db, landlord.id);
   recordAudit(db, actor, 'signed-in', 'session', identity.user.id);
   await writeDbAndWait(db);
   setAccessCookie(res, createAccessToken({ sub: identity.user.id, role: identity.role, landlordId: identity.landlordId }));
