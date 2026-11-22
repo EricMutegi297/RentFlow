@@ -199,7 +199,7 @@ export type Notice = {
 
 export type Workspace = {
   currentUser: CurrentUser
-  landlord: { id: string; name: string; email: string; username?: string; plan: string; access: Access; trialEndsAt?: string; subscriptionEndsAt?: string; mpesa?: { configured: boolean; enabled: boolean; shortcode?: string; tillNumber?: string; environment?: string; transactionType?: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline' }; cardPayments?: { configured: boolean; enabled: boolean; environment?: string } }
+  landlord: { id: string; name: string; email: string; username?: string; plan: string; access: Access; trialEndsAt?: string; subscriptionEndsAt?: string; mpesa?: { configured: boolean; enabled: boolean; shortcode?: string; tillNumber?: string; callbackUrl?: string; environment?: string; transactionType?: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline' }; cardPayments?: { configured: boolean; enabled: boolean; environment?: string } }
   paymentMethods: { mpesa: boolean; card: boolean }
   access: Access
   summary: {
