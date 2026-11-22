@@ -55,25 +55,26 @@ export function TenantDashboard({ workspace, loading, onAction, onDownload, onRe
     </section>}
     {view === 'home' && <div className="page-stack">
       <section className="metrics-grid compact">
-        <Metric label="Monthly rent" value={currency.format(tenant?.monthlyRent || 0)} />
-        <Metric label="Rent balance" value={currency.format(tenant?.balance || 0)} />
-        <Metric label="Agreement fee due" value={currency.format(tenant?.agreementFeeBalance || 0)} />
-        <Metric label="Water balance" value={currency.format(tenant?.waterBalance || 0)} />
-        <Metric label="Garbage balance" value={currency.format(tenant?.garbageBalance || 0)} />
-        <Metric label="Deposit held" value={currency.format(tenant?.depositBalance || 0)} />
-        <Metric label="My payment standing" value={tenantAmountDue <= 0 ? 'Current' : 'Amount due'} detail={`Total due ${currency.format(tenantAmountDue)}`} />
+        <Metric label="Monthly rent" value={currency.format(tenant?.monthlyRent || 0)} onClick={() => setView('lease')} />
+        <Metric label="Rent balance" value={currency.format(tenant?.balance || 0)} onClick={() => setView('payments')} />
+        <Metric label="Agreement fee due" value={currency.format(tenant?.agreementFeeBalance || 0)} onClick={() => setView('payments')} />
+        <Metric label="Water balance" value={currency.format(tenant?.waterBalance || 0)} onClick={() => setView('payments')} />
+        <Metric label="Garbage balance" value={currency.format(tenant?.garbageBalance || 0)} onClick={() => setView('payments')} />
+        <Metric label="Deposit held" value={currency.format(tenant?.depositBalance || 0)} onClick={() => setView('lease')} />
+        <Metric label="My payment standing" value={tenantAmountDue <= 0 ? 'Current' : 'Amount due'} detail={`Total due ${currency.format(tenantAmountDue)}`} onClick={() => setView('payments')} />
       </section>
+      {tenant?.unsettledRentMonths && tenant.unsettledRentMonths.length > 0 && <section className="panel"><SectionHeading title="Unsettled rent by month" description="Monthly amounts use your current rent rate." action={<button className="primary-button" onClick={() => setView('payments')}>Pay unsettled rent</button>} /><div className="compact-list">{tenant.unsettledRentMonths.map((item) => <div className="compact-row" key={item.month}><span>{new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(new Date(`${item.month}-01T12:00:00`))}</span><strong>{currency.format(item.amount)}</strong></div>)}</div></section>}
       <section className="split-grid">
         <div className="panel"><SectionHeading title="Current unit" /><dl className="detail-list">
           <div><dt>Unit</dt><dd>{unit?.name || '-'}</dd></div>
           <div><dt>Monthly rent</dt><dd>{currency.format(tenant?.monthlyRent || 0)}</dd></div>
           <div><dt>Total amount due</dt><dd>{currency.format(tenantAmountDue)}</dd></div>
           <div><dt>Next due date</dt><dd>{shortDate(nextDueDate.toISOString())}</dd></div>
-          <div><dt>Lease expires</dt><dd>{shortDate(tenant?.leaseEnd)}</dd></div>
+          <div><dt>Lease period</dt><dd>Monthly tenancy · active until move-out</dd></div>
         </dl></div>
         <div className="panel"><SectionHeading title="Lease details" /><dl className="detail-list">
           <div><dt>Property</dt><dd>{propertyName(workspace.properties, tenant?.propertyId || '')}</dd></div>
-          <div><dt>Lease period</dt><dd>{shortDate(tenant?.leaseStart)} to {shortDate(tenant?.leaseEnd)}</dd></div>
+          <div><dt>Lease period</dt><dd>Monthly tenancy · active until move-out</dd></div>
           <div><dt>Water rate</dt><dd>{currency.format(unit?.waterRate || 0)} / unit</dd></div>
           <div><dt>Maintenance requests</dt><dd>{workspace.maintenanceIssues.filter((issue) => issue.status !== 'resolved').length} active</dd></div>
           <div><dt>Unread notices</dt><dd>{workspace.notices.filter((notice) => notice.read === false).length}</dd></div>
@@ -87,7 +88,7 @@ export function TenantDashboard({ workspace, loading, onAction, onDownload, onRe
       <section className="panel"><SectionHeading title="Unit" /><div className="unit-summary"><Home size={22} /><div><strong>{property?.name} · {unit?.name}</strong><span>{property?.location}</span></div></div></section>
     </div>}
     {view === 'lease' && <LeaseView workspace={workspace} locked={workspace.access.locked} onAction={onAction} readOnly />}
-    {view === 'payments' && <FinanceView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onDownload={onDownload} />}
+    {view === 'payments' && <FinanceView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onDownload={onDownload} onRefresh={onRefresh} />}
     {view === 'maintenance' && <OperationsView workspace={workspace} locked={workspace.access.locked} onAction={onAction} mode="maintenance" />}
     {view === 'notices' && <OperationsView workspace={workspace} locked={workspace.access.locked} onAction={onAction} mode="notices" />}
   </DashboardShell>

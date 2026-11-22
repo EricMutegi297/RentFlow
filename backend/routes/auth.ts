@@ -3,9 +3,10 @@ import { z } from 'zod';
 import crypto from 'crypto';
 import { createId, DatabaseShape, Landlord, LoginOtpFields, readDb, writeDb, writeDbAndWait } from '../models/store';
 import { AuthenticatedRequest, clearAccessCookie, clearLoginOtpChallenge, createAccessToken, hashInvitationToken, hashLoginOtp, hashPassword, requireAuth, setAccessCookie, verifyPassword } from '../middleware/security';
-import { addDays } from '../utils/trial';
-import { buildPlatformWorkspace, buildWorkspace, getWorkspaceContext, recordAudit } from '../services/domain/workspace';
+import { addDays, FREE_TRIAL_DAYS } from '../utils/trial';
+import { buildPlatformWorkspace, buildWorkspace, getWorkspaceContext, reconcilePropertyOccupancy, recordAudit } from '../services/domain/workspace';
 import { paymentService } from '../services/domain/payment-service';
+import { reconcileMonthlyRentBalances } from '../services/domain/finance';
 import { email, validationMessage } from '../services/domain/validation';
 import { isEmailConfigured, sendLoginOtp, sendPasswordReset } from '../services/integrations/email';
 
@@ -108,13 +109,13 @@ function emailDeliveryErrorDetails(error: unknown) {
   };
 }
 
-async function issueLoginOtp(db: DatabaseShape, user: LoginMfaUser) {
+async function issueLoginOtp(db: DatabaseShape, user: LoginMfaUser, options: { allowCooldownBypass?: boolean } = {}) {
   if (!user.email.trim()) {
     throw new LoginMfaError(403, 'An email address is required for sign-in verification. Contact your landlord.');
   }
   const now = Date.now();
   const lastSentAt = user.loginOtpSentAt ? new Date(user.loginOtpSentAt).getTime() : 0;
-  if (lastSentAt && now - lastSentAt < loginOtpCooldownMs) {
+  if (!options.allowCooldownBypass && lastSentAt && now - lastSentAt < loginOtpCooldownMs) {
     throw new LoginMfaError(429, 'A verification code was sent recently. Check your email or wait a minute before trying again.');
   }
 
@@ -190,6 +191,10 @@ async function establishSession(
     res.status(401).json({ message: 'The workspace for this account is unavailable.' });
     return;
   }
+  if (landlord.accountStatus === 'deactivated' || landlord.accountStatus === 'archived') {
+    res.status(401).json({ message: 'This landlord workspace is deactivated. Contact Nyumbara support.' });
+    return;
+  }
   const propertyIds = identity.role === 'caretaker' || identity.role === 'co_owner'
     ? identity.user.propertyIds || []
     : identity.role === 'tenant' ? [identity.user.propertyId] : undefined;
@@ -201,6 +206,8 @@ async function establishSession(
     propertyId: propertyIds?.[0],
     propertyIds
   };
+  reconcileMonthlyRentBalances(db, landlord.id);
+  reconcilePropertyOccupancy(db, landlord.id);
   recordAudit(db, actor, 'signed-in', 'session', identity.user.id);
   await writeDbAndWait(db);
   setAccessCookie(res, createAccessToken({ sub: identity.user.id, role: identity.role, landlordId: identity.landlordId }));
@@ -262,8 +269,9 @@ router.post('/signup', async (req, res) => {
     email: parsed.data.email,
     password: await hashPassword(parsed.data.password),
     role: 'landlord',
+    accountStatus: 'active',
     createdAt: now.toISOString(),
-    trialEndsAt: addDays(now, 30).toISOString(),
+    trialEndsAt: addDays(now, FREE_TRIAL_DAYS).toISOString(),
     subscriptionStatus: 'trial',
     plan: 'free-trial'
   };
@@ -272,7 +280,7 @@ router.post('/signup', async (req, res) => {
   recordAudit(db, actor, 'created', 'landlord-account', landlord.id, 'Landlord account created.');
   try {
     const challenge = await issueLoginOtp(db, landlord);
-    res.status(201).json({ ...challenge, message: `Account created. Your 30-day free trial has started. ${challenge.message}` });
+    res.status(201).json({ ...challenge, message: `Account created. Your two-month free trial has started. ${challenge.message}` });
   } catch (error) {
     if (!(error instanceof LoginMfaError)) throw error;
     res.status(error.status).json({ message: error.message });
@@ -293,9 +301,14 @@ router.post('/login', async (req, res) => {
     res.status(401).json({ message: 'Invalid email or password.' });
     return;
   }
+  const landlord = db.landlords.find((item) => item.id === identity.landlordId);
+  if (landlord?.accountStatus === 'deactivated' || landlord?.accountStatus === 'archived') {
+    res.status(403).json({ message: 'This landlord workspace is deactivated. Contact Nyumbara support.' });
+    return;
+  }
 
   try {
-    const challenge = await issueLoginOtp(db, identity.user);
+    const challenge = await issueLoginOtp(db, identity.user, { allowCooldownBypass: true });
     res.json(challenge);
   } catch (error) {
     if (!(error instanceof LoginMfaError)) throw error;

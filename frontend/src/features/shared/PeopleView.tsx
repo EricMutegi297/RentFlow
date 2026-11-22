@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react'
-import { ArrowLeftRight, Building2, Edit3, KeyRound, Plus, Printer, Save, Search, Trash2, UserMinus, Users, X } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { ArrowLeftRight, Building2, Download, Edit3, KeyRound, Plus, Printer, Save, Search, Trash2, Upload, UserMinus, Users, X } from 'lucide-react'
 import { EmptyState, SectionHeading } from '../../layouts/DashboardShell'
 import { currency, propertyName, shortDate } from '../../services/format'
+import { ApiError, apiRequest } from '../../services/api'
+import { parseCsv } from '../../services/csv'
 import type { Caretaker, Tenant, Workspace, WorkspaceAction } from '../../types'
 
 type TenantForm = {
@@ -15,10 +17,62 @@ const emptyTenant: TenantForm = { propertyId: '', unitId: '', firstName: '', las
 const emptyCaretaker: CaretakerForm = { firstName: '', lastName: '', username: '', propertyId: '', propertyIds: [], fullName: '', phone: '', email: '', password: '' }
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const usernamePattern = /^[a-zA-Z0-9_.-]+$/
+const tenantCsvHeaders = ['propertyId', 'propertyName', 'unitId', 'unitName', 'firstName', 'lastName', 'username', 'idNumber', 'phone', 'email', 'rentDueDate', 'leaseStart', 'leaseEnd', 'monthlyRent', 'depositAmount', 'leaseDocumentUrl']
 
-export function PeopleView({ workspace, locked, onAction, caretakerMode = false, initialTab = 'tenants' }: { workspace: Workspace; locked: boolean; onAction: WorkspaceAction; caretakerMode?: boolean; initialTab?: 'tenants' | 'caretakers' }) {
+type TenantImportResult = { rowNumber: number; tenantName?: string; status: 'imported' | 'failed'; message: string; invitationUrl?: string }
+
+function parseTenantCsv(text: string) {
+  const rows = parseCsv(text)
+  const headerRow = rows[0]
+  if (!headerRow) throw new Error('The CSV file is empty.')
+  const aliases: Record<string, string> = {
+    property: 'propertyName',
+    propertyid: 'propertyId',
+    propertyname: 'propertyName',
+    unit: 'unitName',
+    unitid: 'unitId',
+    unitname: 'unitName',
+    firstname: 'firstName',
+    lastname: 'lastName',
+    idnumber: 'idNumber',
+    rentduedate: 'rentDueDate',
+    leasestart: 'leaseStart',
+    leaseend: 'leaseEnd',
+    monthlyrent: 'monthlyRent',
+    depositamount: 'depositAmount',
+    leasedocumenturl: 'leaseDocumentUrl'
+  }
+  const headers = headerRow.map((header) => {
+    const key = header.trim().toLowerCase().replace(/[\s_-]+/g, '')
+    return aliases[key] || key
+  })
+  if (new Set(headers).size !== headers.length) throw new Error('The CSV file contains duplicate column names.')
+  const hasProperty = headers.includes('propertyId') || headers.includes('propertyName')
+  const hasUnit = headers.includes('unitId') || headers.includes('unitName')
+  const required = ['firstName', 'lastName', 'username', 'idNumber', 'phone', 'email', 'leaseEnd', 'monthlyRent']
+  const missing = required.filter((header) => !headers.includes(header))
+  if (!hasProperty) missing.push('propertyId or propertyName')
+  if (!hasUnit) missing.push('unitId or unitName')
+  if (missing.length) throw new Error(`Missing CSV columns: ${missing.join(', ')}.`)
+
+  const dataRows = rows.slice(1)
+  if (dataRows.length === 0) throw new Error('The CSV file has no tenant rows.')
+  if (dataRows.length > 100) throw new Error('Import at most 100 tenants at a time.')
+  return dataRows.map((values, index) => {
+    const record: Record<string, string | number> = { _rowNumber: index + 2 }
+    headers.forEach((header, column) => { record[header] = values[column] || '' })
+    return record
+  })
+}
+
+function csvCell(value: string | number) {
+  return `"${String(value).replace(/"/g, '""')}"`
+}
+
+export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMode = false, initialTab = 'tenants' }: { workspace: Workspace; locked: boolean; onAction: WorkspaceAction; onRefresh: () => void; caretakerMode?: boolean; initialTab?: 'tenants' | 'caretakers' }) {
   const [tab, setTab] = useState<'tenants' | 'caretakers'>(initialTab)
   const [tenantForm, setTenantForm] = useState(emptyTenant)
+  const [tenantFormError, setTenantFormError] = useState('')
   const [caretakerForm, setCaretakerForm] = useState(emptyCaretaker)
   const [editingTenant, setEditingTenant] = useState<string | null>(null)
   const [editingCaretaker, setEditingCaretaker] = useState<string | null>(null)
@@ -34,6 +88,13 @@ export function PeopleView({ workspace, locked, onAction, caretakerMode = false,
   const [transferError, setTransferError] = useState('')
   const [tenantSearch, setTenantSearch] = useState('')
   const [tenantFilter, setTenantFilter] = useState<'all' | 'arrears' | 'current' | 'vacated'>('all')
+  const [importOpen, setImportOpen] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [importError, setImportError] = useState('')
+  const [importMessage, setImportMessage] = useState('')
+  const [importResults, setImportResults] = useState<TenantImportResult[]>([])
+  const tenantImportAllowed = caretakerMode || workspace.currentUser.role === 'landlord'
   const tenantInvitationMode = workspace.currentUser.role === 'caretaker'
   const pendingCaretaker = workspace.caretakers.find((item) => item.email.toLowerCase() === pendingAssignmentEmail.toLowerCase())
   const assignmentCaretaker = workspace.caretakers.find((item) => item.id === assignmentCaretakerId)
@@ -90,6 +151,8 @@ export function PeopleView({ workspace, locked, onAction, caretakerMode = false,
 
   const startTenant = (tenant?: Tenant) => {
     setCaretakerFormError('')
+    setTenantFormError('')
+    setImportOpen(false)
     setTab('tenants'); setFormOpen(true); setEditingTenant(tenant?.id || null)
     const names = tenant?.fullName.trim().split(/\s+/) || []
     setTenantForm(tenant ? { propertyId: tenant.propertyId, unitId: tenant.unitId, firstName: tenant.firstName || names[0] || '', lastName: tenant.lastName || names.slice(1).join(' '), username: tenant.username || '', fullName: tenant.fullName, idNumber: tenant.idNumber || '', phone: tenant.phone, email: tenant.email, password: '', rentDueDate: tenant.rentDueDate, leaseStart: tenant.leaseStart, leaseEnd: tenant.leaseEnd, monthlyRent: String(tenant.monthlyRent), depositAmount: String(tenant.depositAmount || 0), leaseDocumentUrl: tenant.leaseDocumentUrl || '' } : { ...emptyTenant, propertyId: workspace.properties[0]?.id || '' })
@@ -104,8 +167,56 @@ export function PeopleView({ workspace, locked, onAction, caretakerMode = false,
     const nameParts = caretaker?.fullName.trim().split(/\s+/) || []
     setCaretakerForm(caretaker ? { firstName: caretaker.firstName || nameParts[0] || '', lastName: caretaker.lastName || nameParts.slice(1).join(' '), username: caretaker.username || '', propertyId: propertyIds[0] || '', propertyIds, fullName: caretaker.fullName, phone: caretaker.phone, email: caretaker.email, password: '' } : { ...emptyCaretaker })
   }
-  const closeForm = () => { setFormOpen(false); setEditingTenant(null); setEditingCaretaker(null); setCaretakerFormError('') }
+  const closeForm = () => { setFormOpen(false); setEditingTenant(null); setEditingCaretaker(null); setCaretakerFormError(''); setTenantFormError('') }
+  const downloadTenantTemplate = () => {
+    const availableUnits = workspace.properties.flatMap((property) => property.units
+      .filter((unit) => !unit.occupied && !workspace.tenants.some((tenant) => tenant.unitId === unit.id && tenant.status !== 'vacated'))
+      .map((unit) => [
+        property.id, property.name, unit.id, unit.name, '', '', '', '', '', '', '5', today, '', unit.monthlyRent, unit.monthlyRent, ''
+      ]))
+    const csvRows = [tenantCsvHeaders, ...(availableUnits.length ? availableUnits : [Array(tenantCsvHeaders.length).fill('')])]
+    const csv = `\uFEFF${csvRows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'nyumbara-tenants-template.csv'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+  const submitTenantImport = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!importFile || importing) return
+    setImporting(true)
+    setImportError('')
+    setImportMessage('')
+    setImportResults([])
+    try {
+      if (importFile.size > 1024 * 1024) throw new Error('The CSV file must be 1 MB or smaller.')
+      const rows = parseTenantCsv(await importFile.text())
+      const response = await apiRequest<{ message: string; importedCount: number; failedCount: number; results: TenantImportResult[] }>(
+        `/landlords/${encodeURIComponent(workspace.landlord.id)}/tenants/import`,
+        { method: 'POST', body: JSON.stringify({ rows }) },
+        120000
+      )
+      setImportMessage(response.message)
+      setImportResults(response.results)
+      if (response.importedCount > 0) onRefresh()
+    } catch (error) {
+      setImportError(error instanceof ApiError ? error.message : error instanceof Error ? error.message : 'Tenant import failed.')
+    } finally {
+      setImporting(false)
+    }
+  }
   const submitTenant = async () => {
+    if (!tenantForm.leaseEnd) {
+      setTenantFormError('Lease end date is required.')
+      return
+    }
+    if (tenantForm.leaseEnd <= tenantForm.leaseStart) {
+      setTenantFormError('Lease end date must be after the lease start date.')
+      return
+    }
+    setTenantFormError('')
     const ok = await onAction(editingTenant ? `/tenants/${editingTenant}` : '/tenants', tenantForm, editingTenant ? 'PUT' : 'POST')
     if (ok) closeForm()
   }
@@ -190,8 +301,32 @@ export function PeopleView({ workspace, locked, onAction, caretakerMode = false,
     {!caretakerMode && <div className="segmented-control"><button className={tab === 'tenants' ? 'active' : ''} onClick={() => { setTab('tenants'); closeForm() }}>Tenants</button><button className={tab === 'caretakers' ? 'active' : ''} onClick={() => { setTab('caretakers'); closeForm() }}>Caretakers</button></div>}
 
     {tab === 'tenants' && <>
-      <section className="toolbar-band"><div><span className="eyebrow">Occupancy</span><h2>{workspace.tenants.filter((tenant) => tenant.status !== 'vacated').length} active tenants</h2></div><button className="primary-button" onClick={() => startTenant()} disabled={locked || workspace.properties.length === 0}><Plus size={17} /> Register tenant</button></section>
-      {formOpen && <section className="panel form-panel"><SectionHeading title={editingTenant ? 'Edit tenant and lease' : 'Register tenant'} action={<button className="icon-button" title="Close" onClick={closeForm}><X size={18} /></button>} />
+      <section className="toolbar-band"><div><span className="eyebrow">Occupancy</span><h2>{workspace.tenants.filter((tenant) => tenant.status !== 'vacated').length} active tenants</h2></div><div className="row-actions">
+        {tenantImportAllowed && <button className="secondary-button" onClick={() => { setImportOpen((open) => !open); setFormOpen(false); setImportError(''); setImportMessage(''); setImportResults([]) }} disabled={locked || workspace.properties.length === 0}><Upload size={17} /> Import tenants (CSV)</button>}
+        <button className="primary-button" onClick={() => startTenant()} disabled={locked || workspace.properties.length === 0}><Plus size={17} /> Register tenant</button>
+      </div></section>
+      {importOpen && <section className="panel form-panel">
+        <SectionHeading title="Import tenants from CSV" description="Fill the template, then import up to 100 tenants at once. Each row is validated independently." action={<button className="icon-button" title="Close import" onClick={() => setImportOpen(false)}><X size={18} /></button>} />
+        <p className="muted">Rows need a property, unit, first and last name, username, ID number, phone, email, lease end date and monthly rent. Enter lease end dates as YYYY-MM-DD. Use the template IDs to avoid ambiguous property or unit names. Tenants must be assigned to vacant units; an invitation to set a password is sent for each added tenant.</p>
+        {importError && <p className="form-error" role="alert">{importError}</p>}
+        {importMessage && <p className="form-context" role="status">{importMessage}</p>}
+        <form className="tenant-import-form" onSubmit={(event) => void submitTenantImport(event)}>
+          <div className="row-actions">
+            <button type="button" className="secondary-button" onClick={downloadTenantTemplate}><Download size={16} /> Download CSV template</button>
+            <label className="tenant-import-file"><span>Choose tenant CSV</span><input aria-label="Tenant CSV file" type="file" accept=".csv,text/csv" onChange={(event) => { setImportFile(event.target.files?.[0] || null); setImportError(''); setImportResults([]); setImportMessage('') }} /></label>
+            <button className="primary-button" type="submit" disabled={locked || importing || !importFile}><Upload size={16} /> {importing ? 'Importing tenants…' : 'Import tenants'}</button>
+          </div>
+        </form>
+        {importResults.length > 0 && <div className="tenant-import-report" aria-live="polite">
+          <h3>Import report</h3>
+          <ul>{importResults.map((result) => <li className={result.status === 'failed' ? 'failed' : 'imported'} key={`${result.rowNumber}-${result.status}`}>
+            <span>Row {result.rowNumber}{result.tenantName ? ` · ${result.tenantName}` : ''}: {result.message}</span>
+            {result.invitationUrl && <a href={result.invitationUrl} target="_blank" rel="noreferrer">Open password setup link</a>}
+          </li>)}</ul>
+        </div>}
+      </section>}
+      {formOpen && <section className="panel form-panel"><SectionHeading title={editingTenant ? 'Edit tenant and lease' : 'Register tenant'} action={<button type="button" className="icon-button" title="Close" onClick={closeForm}><X size={18} /></button>} />
+        {tenantFormError && <p className="form-error" role="alert">{tenantFormError}</p>}
         <div className="form-grid four-columns">
           <label><span>Property</span><select value={tenantForm.propertyId} onChange={(event) => setTenantForm({ ...tenantForm, propertyId: event.target.value, unitId: '', monthlyRent: '' })}><option value="">Select property</option>{workspace.properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>
           <label><span>Unit</span><select value={tenantForm.unitId} onChange={(event) => { const unit = availableUnits.find((item) => item.id === event.target.value); setTenantForm({ ...tenantForm, unitId: event.target.value, monthlyRent: unit ? String(unit.monthlyRent) : '', depositAmount: unit ? String(unit.monthlyRent) : tenantForm.depositAmount }) }}><option value="">Select unit</option>{availableUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.name} · {currency.format(unit.monthlyRent)}</option>)}</select></label>
@@ -206,7 +341,7 @@ export function PeopleView({ workspace, locked, onAction, caretakerMode = false,
           <label><span>Deposit held</span><input type="number" min="0" value={tenantForm.depositAmount} onChange={(event) => setTenantForm({ ...tenantForm, depositAmount: event.target.value })} /></label>
           <label><span>Rent due day</span><input type="number" min="1" max="28" value={tenantForm.rentDueDate} onChange={(event) => setTenantForm({ ...tenantForm, rentDueDate: event.target.value })} /></label>
           <label><span>Lease start</span><input type="date" value={tenantForm.leaseStart} onChange={(event) => setTenantForm({ ...tenantForm, leaseStart: event.target.value })} /></label>
-          <label><span>Lease end</span><input type="date" value={tenantForm.leaseEnd} onChange={(event) => setTenantForm({ ...tenantForm, leaseEnd: event.target.value })} /></label>
+          <label><span>Lease end</span><input type="date" min={tenantForm.leaseStart} required value={tenantForm.leaseEnd} onChange={(event) => { setTenantForm({ ...tenantForm, leaseEnd: event.target.value }); setTenantFormError('') }} /></label>
           <label className="span-two"><span>Lease document URL (optional)</span><input type="url" placeholder="https://..." value={tenantForm.leaseDocumentUrl} onChange={(event) => setTenantForm({ ...tenantForm, leaseDocumentUrl: event.target.value })} /></label>
         </div><div className="form-actions"><button className="primary-button" onClick={() => void submitTenant()}><Save size={17} /> Save tenant</button></div>
       </section>}
@@ -214,7 +349,7 @@ export function PeopleView({ workspace, locked, onAction, caretakerMode = false,
         <div className="table-toolbar"><label className="search-field"><Search size={16} /><input placeholder="Search tenants by name, phone or email" value={tenantSearch} onChange={(event) => setTenantSearch(event.target.value)} /></label><select value={tenantFilter} onChange={(event) => setTenantFilter(event.target.value as typeof tenantFilter)}><option value="all">All tenants</option><option value="arrears">With arrears</option><option value="current">Current accounts</option><option value="vacated">Vacated</option></select><span className="muted">{visibleTenants.length} shown</span></div>
         {workspace.tenants.length === 0 ? <EmptyState><Users size={28} /><strong>No tenants registered</strong></EmptyState> : <div className="table-wrap"><table className="data-table"><thead><tr><th>Tenant</th><th>Property / unit</th><th>Lease</th><th>Balances</th><th>Deposit</th><th>Status</th><th aria-label="Actions" /></tr></thead><tbody>{visibleTenants.map((tenant) => {
           const unit = workspace.properties.find((property) => property.id === tenant.propertyId)?.units.find((item) => item.id === tenant.unitId)
-          return <tr key={tenant.id}><td><strong>{tenant.fullName}</strong><small>{tenant.phone}<br />{tenant.email}</small></td><td>{propertyName(workspace.properties, tenant.propertyId)}<small>{unit?.name || '-'}</small></td><td>{shortDate(tenant.leaseStart)}<small>to {shortDate(tenant.leaseEnd)}</small></td><td>Rent {currency.format(tenant.balance)}<small>Agreement {currency.format(tenant.agreementFeeBalance || 0)} · Water {currency.format(tenant.waterBalance)} · Garbage {currency.format(tenant.garbageBalance)}</small></td><td>{currency.format(tenant.depositBalance)}</td><td><span className={`status-badge ${tenant.status}`}>{tenant.status}</span><small>{tenant.accountActive === false ? 'Account inactive' : 'Account active'}</small></td><td><div className="row-actions"><button className="icon-button" title="Edit tenant or transfer property" onClick={() => startTenant(tenant)} disabled={locked || tenant.status === 'vacated'}><Edit3 size={16} /></button><button className="icon-button" title={tenant.accountActive === false ? 'Activate tenant account' : 'Deactivate tenant account'} disabled={locked || tenant.status === 'vacated'} onClick={() => void onAction(`/tenants/${tenant.id}/account`, { active: tenant.accountActive === false })}>{tenant.accountActive === false ? <Users size={16} /> : <UserMinus size={16} />}</button><button className="icon-button danger" title="Move tenant out" disabled={locked || tenant.status === 'vacated'} onClick={() => { if (window.confirm(`Complete move-out for ${tenant.fullName}?`)) void onAction(`/tenants/${tenant.id}/vacate`, { depositRefund: 0 }) }}><UserMinus size={16} /></button></div></td></tr>
+          return <tr key={tenant.id}><td><strong>{tenant.fullName}</strong><small>{tenant.phone}<br />{tenant.email}</small></td><td>{propertyName(workspace.properties, tenant.propertyId)}<small>{unit?.name || '-'}</small></td><td>{shortDate(tenant.leaseStart)}<small>{tenant.leaseEnd ? `Recorded end ${shortDate(tenant.leaseEnd)} · Monthly renewal` : 'Monthly renewal · Open-ended'}</small></td><td>Rent {currency.format(tenant.balance)}<small>Agreement {currency.format(tenant.agreementFeeBalance || 0)} · Water {currency.format(tenant.waterBalance)} · Garbage {currency.format(tenant.garbageBalance)}</small></td><td>{currency.format(tenant.depositBalance)}</td><td><span className={`status-badge ${tenant.status}`}>{tenant.status}</span><small>{tenant.accountActive === false ? 'Account inactive' : 'Account active'}</small></td><td><div className="row-actions"><button className="icon-button" title="Edit tenant or transfer property" onClick={() => startTenant(tenant)} disabled={locked || tenant.status === 'vacated'}><Edit3 size={16} /></button><button className="icon-button" title={tenant.accountActive === false ? 'Activate tenant account' : 'Deactivate tenant account'} disabled={locked || tenant.status === 'vacated'} onClick={() => void onAction(`/tenants/${tenant.id}/account`, { active: tenant.accountActive === false })}>{tenant.accountActive === false ? <Users size={16} /> : <UserMinus size={16} />}</button><button className="icon-button danger" title="Move tenant out" disabled={locked || tenant.status === 'vacated'} onClick={() => { if (window.confirm(`Complete move-out for ${tenant.fullName}?`)) void onAction(`/tenants/${tenant.id}/vacate`, { depositRefund: 0 }) }}><UserMinus size={16} /></button></div></td></tr>
         })}</tbody></table></div>}
       </section>
     </>}

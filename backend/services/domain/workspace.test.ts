@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseShape, Landlord } from '../../models/store';
-import { Actor, buildWorkspace, canAccessLockedWorkspace, canManageProperty, subscriptionPlans } from './workspace';
+import { Actor, buildPlatformWorkspace, buildWorkspace, canAccessLockedWorkspace, canManageProperty, reconcilePropertyOccupancy } from './workspace';
+import { calculateSubscriptionPricing } from './subscription-pricing';
 
 const landlord: Landlord = {
   id: 'landlord_1',
@@ -120,13 +121,82 @@ const actor: Actor = {
   propertyIds: ['property_shared']
 };
 
-test('monthly subscription plan costs KES 5', () => {
-  assert.equal(subscriptionPlans.find((plan) => plan.id === 'monthly')?.amount, 5);
+test('workspace monthly subscription price reflects all properties and the multi-property discount', () => {
+  const db = database();
+  db.properties[0].units = Array.from({ length: 5 }, (_, index) => ({
+    ...db.properties[0].units[0],
+    id: `shared_unit_${index + 1}`,
+    name: `Unit ${index + 1}`
+  }));
+  const landlordActor: Actor = {
+    id: landlord.id,
+    name: landlord.name,
+    role: 'landlord',
+    landlordId: landlord.id
+  };
+  const workspace = buildWorkspace(db, landlord, landlordActor);
+
+  assert.equal(workspace.subscriptionPricing?.properties[0].tier, 'basic');
+  assert.equal(workspace.subscriptionPricing?.discountAmount, 160);
+  assert.equal(workspace.plans[0].amount, 1439);
+});
+
+test('platform workspace exposes each landlord tier and the discounted monthly amount', () => {
+  const db = database();
+  db.properties[0].units = Array.from({ length: 5 }, (_, index) => ({
+    ...db.properties[0].units[0],
+    id: `shared_unit_${index + 1}`,
+    name: `Unit ${index + 1}`
+  }));
+  db.properties[1].units = Array.from({ length: 21 }, (_, index) => ({
+    ...db.properties[1].units[0],
+    id: `private_unit_${index + 1}`,
+    name: `Unit ${index + 1}`
+  }));
+
+  const workspace = buildPlatformWorkspace(db, {
+    id: 'admin_1',
+    name: 'Platform Admin',
+    role: 'super_admin',
+    landlordId: 'platform'
+  });
+
+  assert.deepEqual(workspace.landlords[0].subscriptionPricing.properties.map(({ tier, monthlyAmount }) => [tier, monthlyAmount]), [
+    ['basic', 1599],
+    ['standard', 3999]
+  ]);
+  assert.equal(workspace.landlords[0].subscriptionPricing.discountPercent, 10);
+  assert.equal(workspace.landlords[0].subscriptionPricing.total, 5038);
 });
 
 test('co-owner property management is limited to assigned properties', () => {
   assert.equal(canManageProperty(actor, 'property_shared'), true);
   assert.equal(canManageProperty(actor, 'property_private'), false);
+});
+
+test('property occupancy follows active tenants and clears stale tenant assignments', () => {
+  const db = database();
+  const staleUnit = db.properties[0].units[0];
+  staleUnit.occupied = true;
+  staleUnit.tenantId = 'tenant_missing';
+  db.tenants = db.tenants.filter((tenant) => tenant.id !== 'tenant_shared');
+  db.properties.push({
+    id: 'property_other',
+    landlordId: 'landlord_2',
+    name: 'Other property',
+    location: 'Nairobi',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    units: [{ id: 'unit_other', name: 'Unit 1', occupied: true, tenantId: 'tenant_missing', monthlyRent: 1000, waterRate: 500 }]
+  });
+
+  assert.equal(reconcilePropertyOccupancy(db, landlord.id), true);
+  assert.equal(staleUnit.occupied, false);
+  assert.equal(staleUnit.tenantId, undefined);
+  assert.equal(db.properties[1].units[0].occupied, true);
+  assert.equal(db.properties[1].units[0].tenantId, 'tenant_private');
+  assert.equal(db.properties[2].units[0].occupied, true);
+  assert.equal(db.properties[2].units[0].tenantId, 'tenant_missing');
+  assert.equal(reconcilePropertyOccupancy(db, landlord.id), false);
 });
 
 test('co-owner workspace excludes properties outside the co-ownership assignment', () => {
@@ -142,12 +212,40 @@ test('co-owner workspace excludes properties outside the co-ownership assignment
   assert.equal('loginOtpHash' in (workspace.properties[0].coOwners?.[0] || {}), false);
 });
 
+test('workspace arrears include rent, deposit, agreement, water, and garbage balances', () => {
+  const db = database();
+  const tenant = db.tenants[0];
+  const now = new Date();
+  tenant.leaseStart = `${now.toISOString().slice(0, 7)}-01`;
+  tenant.rentDueDate = '1';
+  tenant.depositBalance = 50;
+  tenant.agreementFeeBalance = 10;
+  tenant.waterBalance = 30;
+  tenant.garbageBalance = 40;
+  db.tenants = [tenant];
+  db.payments = [];
+  const landlordActor: Actor = {
+    id: landlord.id,
+    name: landlord.name,
+    role: 'landlord',
+    landlordId: landlord.id
+  };
+
+  const workspace = buildWorkspace(db, landlord, landlordActor);
+
+  assert.ok('rentOutstanding' in workspace.summary);
+  if (!('rentOutstanding' in workspace.summary)) return;
+  assert.equal(workspace.summary.rentOutstanding, 1000);
+  assert.equal(workspace.summary.arrears, 1130);
+});
+
 test('expired workspace actors can only access subscription renewal, not other routes', () => {
   const context = {
     db: database(),
     landlord: { ...landlord, id: 'landlord/one' },
     actor,
-    access: { status: 'expired' as const, locked: true, daysLeft: 0, prompt: 'Subscription expired.' }
+    access: { status: 'expired' as const, locked: true, daysLeft: 0, prompt: 'Subscription expired.' },
+    subscriptionPricing: calculateSubscriptionPricing([])
   };
 
   assert.equal(canAccessLockedWorkspace(context, 'POST', '/landlords/landlord%2Fone/subscribe'), true);
@@ -167,7 +265,8 @@ test('expired tenant workspace cannot initiate subscription renewal', () => {
     db: database(),
     landlord,
     actor: { ...actor, id: 'tenant_1', role: 'tenant' as const },
-    access: { status: 'expired' as const, locked: true, daysLeft: 0, prompt: 'Subscription expired.' }
+    access: { status: 'expired' as const, locked: true, daysLeft: 0, prompt: 'Subscription expired.' },
+    subscriptionPricing: calculateSubscriptionPricing([])
   };
 
   assert.equal(canAccessLockedWorkspace(context, 'POST', '/landlords/landlord_1/subscribe'), false);
@@ -175,6 +274,13 @@ test('expired tenant workspace cannot initiate subscription renewal', () => {
 
 test('expired workspaces hide operational data but provide renewal to owners and managers', () => {
   const db = database();
+  db.properties.forEach((property) => {
+    property.units = Array.from({ length: 5 }, (_, index) => ({
+      ...property.units[0],
+      id: `${property.id}_unit_${index + 1}`,
+      name: `Unit ${index + 1}`
+    }));
+  });
   const expiredLandlord = {
     ...landlord,
     username: 'owner_account',
@@ -220,6 +326,27 @@ test('expired workspaces hide operational data but provide renewal to owners and
   assert.equal(caretakerWorkspace.subscriptionPayment?.accountNumber, 'owner_account');
   assert.equal(coOwnerWorkspace.subscriptionPayment?.accountNumber, 'owner_account');
   assert.equal(tenantWorkspace.subscriptionPayment, undefined);
+});
+
+test('expired landlord access remains active when every property is in the free tier', () => {
+  const expiredLandlord = {
+    ...landlord,
+    trialEndsAt: '2020-01-01T00:00:00.000Z',
+    subscriptionEndsAt: '2020-01-01T00:00:00.000Z',
+    subscriptionStatus: 'expired' as const
+  };
+  const landlordActor: Actor = {
+    id: expiredLandlord.id,
+    name: expiredLandlord.name,
+    role: 'landlord',
+    landlordId: expiredLandlord.id
+  };
+
+  const workspace = buildWorkspace(database(), expiredLandlord, landlordActor);
+
+  assert.equal(workspace.access.status, 'active');
+  assert.equal(workspace.access.locked, false);
+  assert.equal(workspace.subscriptionPricing?.total, 0);
 });
 
 test('subscription renewal metadata totals completed rent collected last month only', () => {

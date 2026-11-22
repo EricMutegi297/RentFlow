@@ -26,10 +26,10 @@ export function LandlordDashboard({ workspace, loading, onAction, onDownload, on
   return <DashboardShell workspace={workspace} active={view} nav={nav} loading={loading} onNavigate={setView} onRefresh={onRefresh} onLogout={onLogout}>
     {view === 'overview' && <OverviewView workspace={workspace} onAction={onAction} onNavigate={setView} />}
     {view === 'properties' && <PropertiesView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onOpenCaretakers={() => setView('caretakers')} />}
-    {view === 'people' && <PeopleView workspace={workspace} locked={workspace.access.locked} onAction={onAction} />}
+    {view === 'people' && <PeopleView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onRefresh={onRefresh} />}
     {view === 'leases' && <LeaseView workspace={workspace} locked={workspace.access.locked} onAction={onAction} />}
-    {view === 'caretakers' && <PeopleView workspace={workspace} locked={workspace.access.locked} onAction={onAction} initialTab="caretakers" />}
-    {view === 'finance' && <FinanceView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onDownload={onDownload} />}
+    {view === 'caretakers' && <PeopleView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onRefresh={onRefresh} initialTab="caretakers" />}
+    {view === 'finance' && <FinanceView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onDownload={onDownload} onRefresh={onRefresh} />}
     {view === 'operations' && <OperationsView workspace={workspace} locked={workspace.access.locked} onAction={onAction} />}
     {view === 'reports' && <ReportsView workspace={workspace} onDownload={onDownload} />}
   </DashboardShell>

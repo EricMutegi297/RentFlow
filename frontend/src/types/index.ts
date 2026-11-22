@@ -65,6 +65,7 @@ export type Tenant = {
   email: string
   monthlyRent: number
   balance: number
+  unsettledRentMonths?: Array<{ month: string; amount: number }>
   waterBalance: number
   garbageBalance: number
   depositAmount: number
@@ -211,6 +212,7 @@ export type Workspace = {
     totalIncome: number
     monthlyCollection: number
     arrears: number
+    rentOutstanding: number
     waterOutstanding: number
     garbageOutstanding: number
     openMaintenance: number
@@ -253,7 +255,23 @@ export type Workspace = {
     status: string
     createdAt: string
   }>
-  plans: Array<{ id: 'monthly' | 'quarterly' | 'yearly'; label: string; amount: number; durationDays: number }>
+  subscriptionPricing?: {
+    properties: Array<{
+      propertyId: string
+      propertyName: string
+      unitCount: number
+      tier: 'free' | 'basic' | 'standard' | 'premium' | 'enterprise'
+      tierLabel: string
+      monthlyAmount: number | null
+    }>
+    subtotal: number
+    discountPercent: 0 | 10
+    discountAmount: number | null
+    total: number | null
+    requiresEnterpriseQuote: boolean
+    enterpriseContact: { phone: string; email: string }
+  }
+  plans: Array<{ id: 'monthly'; label: string; amount: number; durationDays: number }>
   paymentProvider: { mode: string; configured: boolean; currency: string }
   subscriptionPayment?: { accountNumber: string; shortcode: string; tillNumber: string; transactionType: 'CustomerPayBillOnline' | 'CustomerBuyGoodsOnline'; environment: 'sandbox' | 'production'; stkPushAvailable: boolean; lastMonthRentCollected: number }
 }
@@ -272,9 +290,37 @@ export type PlatformWorkspace = {
     occupancyRate: number
     collections: number
     subscriptions: number
+    monthlyExpectedIncome: number
     openMaintenance: number
   }
-  landlords: Array<{ id: string; name: string; email: string; plan: string; subscriptionStatus: string; createdAt: string; properties: number; tenants: number; units: number }>
+  landlords: Array<{
+    id: string
+    name: string
+    email: string
+    username?: string
+    accountStatus: 'active' | 'deactivated' | 'archived'
+    plan: string
+    subscriptionStatus: string
+    createdAt: string
+    properties: number
+    tenants: number
+    units: number
+    subscriptionPricing?: {
+      properties: Array<{
+        propertyId: string
+        propertyName: string
+        unitCount: number
+        tier: 'free' | 'basic' | 'standard' | 'premium' | 'enterprise'
+        tierLabel: string
+        monthlyAmount: number | null
+      }>
+      subtotal: number
+      discountPercent: 0 | 10
+      discountAmount: number | null
+      total: number | null
+      requiresEnterpriseQuote: boolean
+    }
+  }>
   subscriptionPayments: Array<{ id: string; landlordId: string; plan: string; amount: number; status: string; createdAt: string }>
   recentActivity: Array<{ id: string; actorName: string; actorRole: UserRole; action: string; entityType: string; details?: string; createdAt: string }>
 }

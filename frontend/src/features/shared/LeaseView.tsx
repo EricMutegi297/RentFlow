@@ -7,8 +7,7 @@ const leaseReferenceTime = Date.now()
 
 function leaseState(tenant: Tenant) {
   if (tenant.status === 'vacated') return 'vacated'
-  if (!tenant.leaseEnd) return 'active'
-  return new Date(tenant.leaseEnd).getTime() < leaseReferenceTime ? 'expired' : 'active'
+  return 'active'
 }
 
 export function LeaseView({ workspace, locked, onAction, readOnly = false }: {
@@ -30,7 +29,7 @@ export function LeaseView({ workspace, locked, onAction, readOnly = false }: {
     <section className="metrics-grid compact">
       <div className="metric"><span>Active leases</span><strong>{activeLeases.length}</strong></div>
       <div className="metric"><span>Deposits held</span><strong>{currency.format(activeLeases.reduce((sum, tenant) => sum + (tenant.depositBalance || 0), 0))}</strong></div>
-      <div className="metric"><span>Expiring soon</span><strong>{activeLeases.filter((tenant) => tenant.leaseEnd && new Date(tenant.leaseEnd).getTime() - leaseReferenceTime < 60 * 86400000).length}</strong></div>
+      <div className="metric"><span>Expiring soon</span><strong>{activeLeases.filter((tenant) => tenant.leaseEnd && (() => { const days = new Date(tenant.leaseEnd).getTime() - leaseReferenceTime; return days >= 0 && days < 60 * 86400000 })()).length}</strong></div>
     </section>
 
     <section className="panel">
@@ -40,7 +39,7 @@ export function LeaseView({ workspace, locked, onAction, readOnly = false }: {
         return <tr key={tenant.id}>
           <td><strong>{tenant.fullName}</strong><small>{tenant.email}</small></td>
           <td>{propertyName(workspace.properties, tenant.propertyId)}</td>
-          <td>{shortDate(tenant.leaseStart)} – {tenant.leaseEnd ? shortDate(tenant.leaseEnd) : 'Open-ended'}</td>
+          <td>{shortDate(tenant.leaseStart)} – <span>Monthly renewal</span></td>
           <td>{currency.format(tenant.monthlyRent)}</td>
           <td>{currency.format(tenant.depositBalance || 0)}</td>
           <td><span className={`status-badge ${state}`}>{state}</span></td>
@@ -49,6 +48,6 @@ export function LeaseView({ workspace, locked, onAction, readOnly = false }: {
       })}</tbody></table></div>}
     </section>
 
-    {readOnly && activeLeases[0] && <section className="panel"><SectionHeading title="Lease reminders" /><div className="detail-list"><div><CalendarClock size={18} /><span>{activeLeases[0].leaseEnd ? `Lease ends ${shortDate(activeLeases[0].leaseEnd)}.` : 'Your lease has no recorded end date.'}</span></div><div><FileText size={18} /><span>{activeLeases[0].leaseDocumentUrl ? 'Your lease document is available above.' : 'No lease document has been uploaded yet.'}</span></div></div></section>}
+    {readOnly && activeLeases[0] && <section className="panel"><SectionHeading title="Lease reminders" /><div className="detail-list"><div><CalendarClock size={18} /><span>This is a monthly tenancy. It remains active until the tenant gives notice or is moved out.</span></div><div><FileText size={18} /><span>{activeLeases[0].leaseDocumentUrl ? 'Your lease document is available above.' : 'No lease document has been uploaded yet.'}</span></div></div></section>}
   </div>
 }

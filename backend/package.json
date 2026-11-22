@@ -12,7 +12,7 @@
     "generate:invoices": "tsx scripts/generate-monthly-invoices.ts",
     "backfill:ledger": "tsx scripts/backfill-ledger.ts",
     "notifications:run": "tsx scripts/run-notification-engine.ts",
-    "test": "tsx --test middleware/security.test.ts models/mongo-models.test.ts services/domain/finance.test.ts services/domain/payment-service.test.ts services/domain/workspace.test.ts routes/caretakers.test.ts services/integrations/document-storage.test.ts services/integrations/email.test.ts services/integrations/mpesa.test.ts services/integrations/notification-engine.test.ts"
+    "test": "tsx --test middleware/security.test.ts models/mongo-models.test.ts services/domain/finance.test.ts services/domain/payment-service.test.ts services/domain/platform-admin.test.ts services/domain/subscription-pricing.test.ts services/domain/workspace.test.ts routes/caretakers.test.ts routes/tenants.test.ts services/integrations/document-storage.test.ts services/integrations/email.test.ts services/integrations/mpesa.test.ts services/integrations/notification-engine.test.ts"
   },
   "keywords": [],
   "author": "",

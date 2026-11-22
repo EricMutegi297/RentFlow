@@ -620,7 +620,9 @@ router.post('/invoices', (req: AuthenticatedRequest, res) => {
       landlordId: context.landlord.id,
       tenantId: tenant.id,
       month: parsed.data.month,
-      dueDate: parsed.data.dueDate
+      dueDate: parsed.data.dueDate,
+      updatedByRole: context.actor.role,
+      updatedByName: context.actor.name
     });
     writeDb(context.db);
     res.status(201).json({ invoice });

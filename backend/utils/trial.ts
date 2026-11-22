@@ -8,6 +8,7 @@ export interface AccessMeta {
 }
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24;
+export const FREE_TRIAL_DAYS = 60;
 
 export function addDays(baseDate: Date, days: number) {
   const next = new Date(baseDate);
@@ -28,7 +29,7 @@ export function planDurationDays(plan: SubscriptionPlan) {
   }
 }
 
-export function getAccessMeta(landlord: Landlord): AccessMeta {
+export function getAccessMeta(landlord: Landlord, freeTierEligible = false): AccessMeta {
   const now = new Date();
 
   if (landlord.subscriptionEndsAt) {
@@ -43,6 +44,15 @@ export function getAccessMeta(landlord: Landlord): AccessMeta {
         prompt: `Subscription active for ${diff} more day(s).`
       };
     }
+  }
+
+  if (freeTierEligible) {
+    return {
+      status: 'active',
+      locked: false,
+      daysLeft: 0,
+      prompt: 'Your portfolio is covered by the free tier.'
+    };
   }
 
   const trialEndsAt = new Date(landlord.trialEndsAt);

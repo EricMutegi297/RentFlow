@@ -7,7 +7,7 @@ import type { DownloadAction, PaymentCategory, Workspace, WorkspaceAction } from
 
 const month = new Date().toISOString().slice(0, 7)
 
-export function FinanceView({ workspace, locked, onAction, onDownload }: { workspace: Workspace; locked: boolean; onAction: WorkspaceAction; onDownload: DownloadAction }) {
+export function FinanceView({ workspace, locked, onAction, onDownload, onRefresh }: { workspace: Workspace; locked: boolean; onAction: WorkspaceAction; onDownload: DownloadAction; onRefresh: () => void }) {
   const tenantUser = workspace.currentUser.role === 'tenant'
   const activeTenants = workspace.tenants.filter((tenant) => tenant.status !== 'vacated')
   const defaultTenant = tenantUser ? workspace.currentUser.id : activeTenants[0]?.id || ''
@@ -22,7 +22,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
   const [water, setWater] = useState({ tenantId: defaultTenant, month, currentReading: '', previousReading: '' })
   const [garbage, setGarbage] = useState({ tenantId: defaultTenant, month })
   const [invoice, setInvoice] = useState({ tenantId: defaultTenant, month, dueDate: `${month}-05` })
-  const [receiptWatch, setReceiptWatch] = useState<{ knownPaymentIds: string[] } | null>(null)
+  const [receiptWatch, setReceiptWatch] = useState<{ knownPaymentIds: string[]; tenantId: string } | null>(null)
   const [receiptPrompt, setReceiptPrompt] = useState<Workspace['payments'][number] | null>(null)
   const [awaitingMpesaConfirmation, setAwaitingMpesaConfirmation] = useState(false)
   const [receiptCheckError, setReceiptCheckError] = useState('')
@@ -61,15 +61,15 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
     const knownPaymentIds = workspace.payments.map((item) => item.id)
     if (await onAction(path, body)) {
       setPayment({ ...payment, amount: '', reference: '' })
-      if (tenantUser && paymentMode === 'mpesa' && !payForOtherTenant) {
+      if (paymentMode === 'mpesa' && (!tenantUser || !payForOtherTenant)) {
         setAwaitingMpesaConfirmation(true)
-        setReceiptWatch({ knownPaymentIds })
+        setReceiptWatch({ knownPaymentIds, tenantId: payment.tenantId })
       }
     }
   }
 
   useEffect(() => {
-    if (!receiptWatch || !tenantUser) return
+    if (!receiptWatch) return
     let active = true
     let checking = false
     const knownPaymentIds = new Set(receiptWatch.knownPaymentIds)
@@ -81,7 +81,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
         if (!active) return
         setReceiptCheckError('')
         const completedPayment = result.workspace.payments
-          .filter((item) => item.tenantId === workspace.currentUser.id)
+          .filter((item) => item.tenantId === receiptWatch.tenantId)
           .filter((item) => !knownPaymentIds.has(item.id))
           .filter((item) => (item.status || 'completed') === 'completed')
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
@@ -89,6 +89,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
           setReceiptPrompt(completedPayment)
           setReceiptWatch(null)
           setAwaitingMpesaConfirmation(false)
+          onRefresh()
         }
       } catch (error) {
         if (active) setReceiptCheckError(error instanceof Error ? error.message : 'Could not check payment status.')
@@ -110,7 +111,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
       window.clearInterval(interval)
       window.clearTimeout(timeout)
     }
-  }, [receiptWatch, tenantUser, workspace.currentUser.id])
+  }, [onRefresh, receiptWatch])
 
   const loadPreview = async () => {
     if (!payment.tenantId) return
@@ -156,7 +157,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
     </div>}
     <section className="metrics-grid compact">
       <div className="metric"><span>Collected this month</span><strong>{currency.format(workspace.summary.monthlyCollection)}</strong></div>
-      <div className="metric"><span>Rent outstanding</span><strong>{currency.format(workspace.summary.arrears)}</strong></div>
+      <div className="metric"><span>Rent outstanding</span><strong>{currency.format(workspace.summary.rentOutstanding)}</strong></div>
       <div className="metric"><span>Water outstanding</span><strong>{currency.format(workspace.summary.waterOutstanding)}</strong></div>
       <div className="metric"><span>Garbage outstanding</span><strong>{currency.format(workspace.summary.garbageOutstanding)}</strong></div>
       <div className="metric"><span>Deposit outstanding</span><strong>{currency.format(activeTenants.reduce((sum, tenant) => sum + Number(tenant.depositBalance || 0), 0))}</strong></div>
@@ -178,6 +179,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
           {workspace.paymentMethods.mpesa && <button className={paymentMode === 'mpesa' ? 'active' : ''} onClick={() => setPaymentMode('mpesa')}>M-Pesa STK</button>}
           {workspace.paymentMethods.card && <button className={paymentMode === 'card' ? 'active' : ''} onClick={() => setPaymentMode('card')}>Bank card</button>}
         </div>}
+      {!tenantUser && paymentMode === 'manual' && <p className="form-context">For M-Pesa paid directly to the Till or Paybill without an STK prompt, verify the receipt, choose “M-Pesa manual,” and enter its receipt code as the reference. Direct payments are not automatically matched by this system.</p>}
       {tenantUser && !workspace.paymentMethods.mpesa && !workspace.paymentMethods.card && <p className="form-context">Your landlord has not enabled an online payment method yet. Please contact them for payment instructions.</p>}
       <div className="form-grid four-columns">
         {tenantUser && payForOtherTenant && <label><span>Tenant to pay for</span><select value={payment.tenantId} onChange={(event) => { setPayment({ ...payment, tenantId: event.target.value }); setPreview(null) }}><option value="">Select tenant</option>{payees.filter((tenant) => tenant.id !== workspace.currentUser.id).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.fullName}</option>)}</select></label>}
@@ -188,6 +190,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
           : paymentMode === 'manual' && <><label><span>Method</span><select value={payment.method} onChange={(event) => setPayment({ ...payment, method: event.target.value })}><option>Bank transfer</option><option>Cash</option><option>M-Pesa manual</option><option>Cheque</option></select></label><label><span>Reference</span><input value={payment.reference} onChange={(event) => setPayment({ ...payment, reference: event.target.value })} /></label></>}
       </div>
       {selectedTenant && <p className="form-context">Arrears: Rent {currency.format(selectedTenant.balance)} · Deposit {currency.format(selectedTenant.depositBalance)} · Agreement {currency.format(selectedTenant.agreementFeeBalance || 0)} · Water {currency.format(selectedTenant.waterBalance)} · Garbage {currency.format(selectedTenant.garbageBalance)} · <strong>Total due {currency.format(totalArrears)}</strong></p>}
+      {selectedTenant?.unsettledRentMonths && selectedTenant.unsettledRentMonths.length > 0 && <div className="invoice-preview"><strong>Unsettled rent by month</strong><p className="form-context">Calculated using the current monthly rent for each month shown.</p>{selectedTenant.unsettledRentMonths.map((item) => <div className="compact-row" key={item.month}><span>{new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(new Date(`${item.month}-01T12:00:00`))}</span><strong>{currency.format(item.amount)}</strong></div>)}</div>}
       {tenantUser && <div className="form-actions"><button className="preview-invoice-button" disabled={!payment.tenantId} onClick={() => void loadPreview()}><FileText size={17} /> Preview invoice</button></div>}
       {preview && <div className="invoice-preview"><strong>Invoice preview for {preview.tenantName}</strong>{preview.firstBilling && <p className="form-context">First billing: water charge exempt.</p>} {preview.lines.map((line) => <div className="compact-row" key={line.label}><span>{line.label}</span><strong>{currency.format(line.amount)}</strong></div>)}<div className="compact-row"><strong>Total due</strong><strong>{currency.format(preview.total)}</strong></div></div>}
       <div className="form-actions"><button className="primary-button" disabled={locked || cardCheckoutLoading || !payment.tenantId || (tenantUser ? totalArrears <= 0 : !payment.amount) || (tenantUser && !workspace.paymentMethods.mpesa && !workspace.paymentMethods.card)} onClick={() => void submitPayment()}>{paymentMode === 'mpesa' ? <Smartphone size={17} /> : <WalletCards size={17} />} {paymentMode === 'manual' ? 'Record and issue receipt' : paymentMode === 'card' ? `Continue to card checkout · ${currency.format(tenantUser ? totalArrears : Number(payment.amount || 0))}` : `Pay total ${currency.format(tenantUser ? totalArrears : Number(payment.amount || 0))}`}</button></div>
@@ -206,7 +209,7 @@ export function FinanceView({ workspace, locked, onAction, onDownload }: { works
       </div><div className="form-actions"><button className="secondary-button" disabled={locked || !garbage.tenantId} onClick={() => void onAction('/garbage-bills', garbage)}><Trash2 size={17} /> Post garbage fee</button></div></div>
     </section>}
 
-    {!tenantUser && <section className="panel form-panel"><SectionHeading title="Issue tenant invoice" description="Create one monthly invoice containing rent, water and garbage charges." /><div className="form-grid three-columns">
+    {!tenantUser && <section className="panel form-panel"><SectionHeading title="Issue tenant invoice" description="Create an invoice for rent, water bills posted for that month, and the configured garbage fee. Move-in invoices also include deposit and agreement charges." /><div className="form-grid three-columns">
       <label><span>Tenant</span><select value={invoice.tenantId} onChange={(event) => setInvoice({ ...invoice, tenantId: event.target.value })}><option value="">Select tenant</option>{activeTenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.fullName}</option>)}</select></label>
       <label><span>Billing month</span><input type="month" value={invoice.month} onChange={(event) => setInvoice({ ...invoice, month: event.target.value, dueDate: `${event.target.value}-05` })} /></label>
       <label><span>Due date</span><input type="date" value={invoice.dueDate} onChange={(event) => setInvoice({ ...invoice, dueDate: event.target.value })} /></label>
