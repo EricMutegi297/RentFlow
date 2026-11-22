@@ -164,6 +164,30 @@ export function normalizeUnit(unit: Partial<PropertyUnit> & { id: string; name: 
   };
 }
 
+export function reconcilePropertyOccupancy(db: DatabaseShape, landlordId: string) {
+  let changed = false;
+  for (const property of db.properties) {
+    if (property.landlordId !== landlordId) continue;
+    for (const unit of property.units) {
+      const activeTenants = db.tenants.filter((tenant) =>
+        tenant.landlordId === landlordId
+        && tenant.propertyId === property.id
+        && tenant.unitId === unit.id
+        && tenant.status !== 'vacated'
+      );
+      const assignedTenant = activeTenants.find((tenant) => tenant.id === unit.tenantId) || activeTenants[0];
+      const occupied = Boolean(assignedTenant);
+      if (unit.occupied !== occupied || unit.tenantId !== assignedTenant?.id) {
+        unit.occupied = occupied;
+        if (assignedTenant) unit.tenantId = assignedTenant.id;
+        else delete unit.tenantId;
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
 export function parseUnitsInput(units?: string[] | string): PropertyUnit[] {
   const entries = Array.isArray(units)
     ? units
@@ -250,7 +274,8 @@ export function getWorkspaceContext(req: AuthenticatedRequest, res: Response): W
   const subscriptionPricing = calculateSubscriptionPricing(db.properties.filter((property) => property.landlordId === landlord.id));
   const access = getAccessMeta(landlord, subscriptionPricing.total === 0);
   const rentBalancesChanged = reconcileMonthlyRentBalances(db, landlord.id);
-  if (landlord.subscriptionStatus !== access.status || rentBalancesChanged) {
+  const occupancyChanged = reconcilePropertyOccupancy(db, landlord.id);
+  if (landlord.subscriptionStatus !== access.status || rentBalancesChanged || occupancyChanged) {
     landlord.subscriptionStatus = access.status;
     writeDb(db);
   }
