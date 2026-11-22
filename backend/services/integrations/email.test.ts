@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sendCaretakerInvitation, sendPasswordReset } from './email';
+import { platformNotificationEmailContent, sendCaretakerInvitation, sendPasswordReset } from './email';
 
 test('caretaker invitation links use the first configured frontend origin', async (context) => {
   const envKeys = ['FRONTEND_URL', 'NODE_ENV', 'GMAIL_USER', 'GMAIL_APP_PASSWORD', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD'] as const;
@@ -78,4 +78,26 @@ test('password reset returns a development link when local email is unconfigured
 
   assert.equal(result.delivered, false);
   assert.equal(result.url, 'http://localhost:5173/?passwordReset=reset-token');
+});
+
+test('platform notification email includes property name and unit count as text and escaped HTML', () => {
+  const content = platformNotificationEmailContent({
+    id: 'notification-1',
+    type: 'property-created',
+    title: 'New property added',
+    message: 'New property added: <Kilimani Court> (64 units) by Manager (manager@example.test).',
+    landlordId: 'landlord-1',
+    landlordName: 'Manager',
+    landlordEmail: 'manager@example.test',
+    propertyId: 'property-1',
+    propertyName: '<Kilimani Court>',
+    unitCount: 64,
+    emailStatus: 'pending',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  });
+
+  assert.match(content.subject, /New property added/);
+  assert.match(content.text, /Kilimani Court.*64 units/);
+  assert.match(content.html, /&lt;Kilimani Court&gt;.*64 units/);
+  assert.doesNotMatch(content.html, /<Kilimani Court>/);
 });

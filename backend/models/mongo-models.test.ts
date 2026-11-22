@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LandlordModel, LedgerEntryModel } from './mongo-models';
+import { LandlordModel, LedgerEntryModel, PlatformNotificationModel } from './mongo-models';
 
 test('legacy landlords without card-payment configuration remain valid', async () => {
   const landlord = new LandlordModel({
@@ -33,4 +33,23 @@ test('agreement ledger entries pass MongoDB schema validation', async () => {
   });
 
   await entry.validate();
+});
+
+test('platform property notifications require property context and email status', async () => {
+  const notification = new PlatformNotificationModel({
+    id: 'platform-notification-1',
+    type: 'property-created',
+    title: 'New property added',
+    message: 'New property added: Kilimani Court (64 units).',
+    landlordId: 'landlord-1',
+    landlordName: 'Manager',
+    landlordEmail: 'manager@example.test',
+    propertyId: 'property-1',
+    propertyName: 'Kilimani Court',
+    unitCount: 64,
+    emailStatus: 'sent',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  });
+
+  await notification.validate();
 });

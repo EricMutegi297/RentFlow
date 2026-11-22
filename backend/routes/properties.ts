@@ -5,6 +5,7 @@ import { AuthenticatedRequest } from '../middleware/security';
 import { CoOwner, createId } from '../models/store';
 import { hashInvitationToken } from '../middleware/security';
 import { sendCoOwnerInvitation } from '../services/integrations/email';
+import { notifyPlatformAdmins } from '../services/domain/platform-notifications';
 import {
   ensureUnlocked,
   getCaretakerPropertyIds,
@@ -48,7 +49,7 @@ const bulkUnitChargeSchema = z.object({
   monthlyRent: optionalMoney
 }).refine((value) => value.monthlyRent !== undefined, 'Provide a monthly rent to update.');
 
-router.post('/properties', (req: AuthenticatedRequest, res) => {
+router.post('/properties', async (req: AuthenticatedRequest, res) => {
   const context = getWorkspaceContext(req, res);
   if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord'])) return;
   const parsed = propertySchema.safeParse(req.body);
@@ -84,6 +85,11 @@ router.post('/properties', (req: AuthenticatedRequest, res) => {
   };
   context.db.properties.push(property);
   recordAudit(context.db, context.actor, 'created', 'property', property.id, property.name);
+  await notifyPlatformAdmins(context.db, {
+    type: 'property-created',
+    landlord: { id: context.landlord.id, name: context.landlord.name, email: context.landlord.email },
+    property: { id: property.id, name: property.name, unitCount: property.units.length }
+  });
   sendWorkspace(res, context, 'Property created successfully.', 201);
 });
 
