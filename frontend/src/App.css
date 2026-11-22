@@ -39,6 +39,7 @@ button { letter-spacing: 0; }
 .auth-form-heading span { color: #067647; font-weight: 700; }
 .auth-form-heading h2 { margin: 5px 0 4px; font-size: 1.75rem; }
 .form-hint { margin: 0; color: #475467; font-size: .9rem; line-height: 1.5; }
+.otp-code-input { min-height: 52px; font-size: 1.25rem; font-weight: 700; letter-spacing: .38em; text-align: center; }
 .password-field { position: relative; }
 .password-field input { padding-right: 46px; }
 .password-field .icon-button { position: absolute; right: 6px; top: 6px; }

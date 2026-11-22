@@ -528,6 +528,12 @@ export function buildPlatformWorkspace(db: DatabaseShape, actor: { id: string; n
       const completedPayments = db.payments.filter((payment) => (payment.status || 'completed') === 'completed');
       const units = db.properties.reduce((sum, property) => sum + property.units.length, 0);
       const occupiedUnits = db.properties.reduce((sum, property) => sum + property.units.filter((unit) => unit.occupied).length, 0);
+      const monthlyExpectedIncome = db.landlords.reduce((sum, landlord) => {
+        if (landlord.subscriptionStatus === 'trial' || landlord.plan === 'free-trial') return sum;
+        const properties = db.properties.filter((property) => property.landlordId === landlord.id);
+        const pricing = calculateSubscriptionPricing(properties);
+        return sum + (pricing.total || 0);
+      }, 0);
       return {
         currentUser: actor,
         platform: {
@@ -545,6 +551,7 @@ export function buildPlatformWorkspace(db: DatabaseShape, actor: { id: string; n
           occupancyRate: units ? Math.round((occupiedUnits / units) * 100) : 0,
           collections: completedPayments.reduce((sum, payment) => sum + payment.amount, 0),
           subscriptions: db.subscriptionPayments.filter((payment) => payment.status === 'completed').reduce((sum, payment) => sum + payment.amount, 0),
+          monthlyExpectedIncome,
           openMaintenance: db.maintenanceIssues.filter((issue) => issue.status !== 'resolved').length
         },
         landlords: db.landlords.map((landlord) => {

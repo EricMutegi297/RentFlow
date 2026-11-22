@@ -55,13 +55,13 @@ export function TenantDashboard({ workspace, loading, onAction, onDownload, onRe
     </section>}
     {view === 'home' && <div className="page-stack">
       <section className="metrics-grid compact">
-        <Metric label="Monthly rent" value={currency.format(tenant?.monthlyRent || 0)} />
-        <Metric label="Rent balance" value={currency.format(tenant?.balance || 0)} />
-        <Metric label="Agreement fee due" value={currency.format(tenant?.agreementFeeBalance || 0)} />
-        <Metric label="Water balance" value={currency.format(tenant?.waterBalance || 0)} />
-        <Metric label="Garbage balance" value={currency.format(tenant?.garbageBalance || 0)} />
-        <Metric label="Deposit held" value={currency.format(tenant?.depositBalance || 0)} />
-        <Metric label="My payment standing" value={tenantAmountDue <= 0 ? 'Current' : 'Amount due'} detail={`Total due ${currency.format(tenantAmountDue)}`} />
+        <Metric label="Monthly rent" value={currency.format(tenant?.monthlyRent || 0)} onClick={() => setView('lease')} />
+        <Metric label="Rent balance" value={currency.format(tenant?.balance || 0)} onClick={() => setView('payments')} />
+        <Metric label="Agreement fee due" value={currency.format(tenant?.agreementFeeBalance || 0)} onClick={() => setView('payments')} />
+        <Metric label="Water balance" value={currency.format(tenant?.waterBalance || 0)} onClick={() => setView('payments')} />
+        <Metric label="Garbage balance" value={currency.format(tenant?.garbageBalance || 0)} onClick={() => setView('payments')} />
+        <Metric label="Deposit held" value={currency.format(tenant?.depositBalance || 0)} onClick={() => setView('lease')} />
+        <Metric label="My payment standing" value={tenantAmountDue <= 0 ? 'Current' : 'Amount due'} detail={`Total due ${currency.format(tenantAmountDue)}`} onClick={() => setView('payments')} />
       </section>
       {tenant?.unsettledRentMonths && tenant.unsettledRentMonths.length > 0 && <section className="panel"><SectionHeading title="Unsettled rent by month" description="Monthly amounts use your current rent rate." action={<button className="primary-button" onClick={() => setView('payments')}>Pay unsettled rent</button>} /><div className="compact-list">{tenant.unsettledRentMonths.map((item) => <div className="compact-row" key={item.month}><span>{new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(new Date(`${item.month}-01T12:00:00`))}</span><strong>{currency.format(item.amount)}</strong></div>)}</div></section>}
       <section className="split-grid">
