@@ -49,7 +49,7 @@ function parseTenantCsv(text: string) {
   if (new Set(headers).size !== headers.length) throw new Error('The CSV file contains duplicate column names.')
   const hasProperty = headers.includes('propertyId') || headers.includes('propertyName')
   const hasUnit = headers.includes('unitId') || headers.includes('unitName')
-  const required = ['firstName', 'lastName', 'username', 'idNumber', 'phone', 'email', 'monthlyRent']
+  const required = ['firstName', 'lastName', 'username', 'idNumber', 'phone', 'email', 'leaseEnd', 'monthlyRent']
   const missing = required.filter((header) => !headers.includes(header))
   if (!hasProperty) missing.push('propertyId or propertyName')
   if (!hasUnit) missing.push('unitId or unitName')
@@ -72,6 +72,7 @@ function csvCell(value: string | number) {
 export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMode = false, initialTab = 'tenants' }: { workspace: Workspace; locked: boolean; onAction: WorkspaceAction; onRefresh: () => void; caretakerMode?: boolean; initialTab?: 'tenants' | 'caretakers' }) {
   const [tab, setTab] = useState<'tenants' | 'caretakers'>(initialTab)
   const [tenantForm, setTenantForm] = useState(emptyTenant)
+  const [tenantFormError, setTenantFormError] = useState('')
   const [caretakerForm, setCaretakerForm] = useState(emptyCaretaker)
   const [editingTenant, setEditingTenant] = useState<string | null>(null)
   const [editingCaretaker, setEditingCaretaker] = useState<string | null>(null)
@@ -150,6 +151,7 @@ export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMo
 
   const startTenant = (tenant?: Tenant) => {
     setCaretakerFormError('')
+    setTenantFormError('')
     setImportOpen(false)
     setTab('tenants'); setFormOpen(true); setEditingTenant(tenant?.id || null)
     const names = tenant?.fullName.trim().split(/\s+/) || []
@@ -165,7 +167,7 @@ export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMo
     const nameParts = caretaker?.fullName.trim().split(/\s+/) || []
     setCaretakerForm(caretaker ? { firstName: caretaker.firstName || nameParts[0] || '', lastName: caretaker.lastName || nameParts.slice(1).join(' '), username: caretaker.username || '', propertyId: propertyIds[0] || '', propertyIds, fullName: caretaker.fullName, phone: caretaker.phone, email: caretaker.email, password: '' } : { ...emptyCaretaker })
   }
-  const closeForm = () => { setFormOpen(false); setEditingTenant(null); setEditingCaretaker(null); setCaretakerFormError('') }
+  const closeForm = () => { setFormOpen(false); setEditingTenant(null); setEditingCaretaker(null); setCaretakerFormError(''); setTenantFormError('') }
   const downloadTenantTemplate = () => {
     const availableUnits = workspace.properties.flatMap((property) => property.units
       .filter((unit) => !unit.occupied && !workspace.tenants.some((tenant) => tenant.unitId === unit.id && tenant.status !== 'vacated'))
@@ -206,6 +208,15 @@ export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMo
     }
   }
   const submitTenant = async () => {
+    if (!tenantForm.leaseEnd) {
+      setTenantFormError('Lease end date is required.')
+      return
+    }
+    if (tenantForm.leaseEnd <= tenantForm.leaseStart) {
+      setTenantFormError('Lease end date must be after the lease start date.')
+      return
+    }
+    setTenantFormError('')
     const ok = await onAction(editingTenant ? `/tenants/${editingTenant}` : '/tenants', tenantForm, editingTenant ? 'PUT' : 'POST')
     if (ok) closeForm()
   }
@@ -296,7 +307,7 @@ export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMo
       </div></section>
       {importOpen && <section className="panel form-panel">
         <SectionHeading title="Import tenants from CSV" description="Fill the template, then import up to 100 tenants at once. Each row is validated independently." action={<button className="icon-button" title="Close import" onClick={() => setImportOpen(false)}><X size={18} /></button>} />
-        <p className="muted">Rows need a property, unit, first and last name, username, ID number, phone, email and monthly rent. Use the template IDs to avoid ambiguous property or unit names. Tenants must be assigned to vacant units; an invitation to set a password is sent for each added tenant.</p>
+        <p className="muted">Rows need a property, unit, first and last name, username, ID number, phone, email, lease end date and monthly rent. Enter lease end dates as YYYY-MM-DD. Use the template IDs to avoid ambiguous property or unit names. Tenants must be assigned to vacant units; an invitation to set a password is sent for each added tenant.</p>
         {importError && <p className="form-error" role="alert">{importError}</p>}
         {importMessage && <p className="form-context" role="status">{importMessage}</p>}
         <form className="tenant-import-form" onSubmit={(event) => void submitTenantImport(event)}>
@@ -314,7 +325,8 @@ export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMo
           </li>)}</ul>
         </div>}
       </section>}
-      {formOpen && <section className="panel form-panel"><SectionHeading title={editingTenant ? 'Edit tenant and lease' : 'Register tenant'} action={<button className="icon-button" title="Close" onClick={closeForm}><X size={18} /></button>} />
+      {formOpen && <section className="panel form-panel"><SectionHeading title={editingTenant ? 'Edit tenant and lease' : 'Register tenant'} action={<button type="button" className="icon-button" title="Close" onClick={closeForm}><X size={18} /></button>} />
+        {tenantFormError && <p className="form-error" role="alert">{tenantFormError}</p>}
         <div className="form-grid four-columns">
           <label><span>Property</span><select value={tenantForm.propertyId} onChange={(event) => setTenantForm({ ...tenantForm, propertyId: event.target.value, unitId: '', monthlyRent: '' })}><option value="">Select property</option>{workspace.properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>
           <label><span>Unit</span><select value={tenantForm.unitId} onChange={(event) => { const unit = availableUnits.find((item) => item.id === event.target.value); setTenantForm({ ...tenantForm, unitId: event.target.value, monthlyRent: unit ? String(unit.monthlyRent) : '', depositAmount: unit ? String(unit.monthlyRent) : tenantForm.depositAmount }) }}><option value="">Select unit</option>{availableUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.name} · {currency.format(unit.monthlyRent)}</option>)}</select></label>
@@ -329,7 +341,7 @@ export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMo
           <label><span>Deposit held</span><input type="number" min="0" value={tenantForm.depositAmount} onChange={(event) => setTenantForm({ ...tenantForm, depositAmount: event.target.value })} /></label>
           <label><span>Rent due day</span><input type="number" min="1" max="28" value={tenantForm.rentDueDate} onChange={(event) => setTenantForm({ ...tenantForm, rentDueDate: event.target.value })} /></label>
           <label><span>Lease start</span><input type="date" value={tenantForm.leaseStart} onChange={(event) => setTenantForm({ ...tenantForm, leaseStart: event.target.value })} /></label>
-          <label><span>Lease end</span><input type="date" value={tenantForm.leaseEnd} onChange={(event) => setTenantForm({ ...tenantForm, leaseEnd: event.target.value })} /></label>
+          <label><span>Lease end</span><input type="date" min={tenantForm.leaseStart} required value={tenantForm.leaseEnd} onChange={(event) => { setTenantForm({ ...tenantForm, leaseEnd: event.target.value }); setTenantFormError('') }} /></label>
           <label className="span-two"><span>Lease document URL (optional)</span><input type="url" placeholder="https://..." value={tenantForm.leaseDocumentUrl} onChange={(event) => setTenantForm({ ...tenantForm, leaseDocumentUrl: event.target.value })} /></label>
         </div><div className="form-actions"><button className="primary-button" onClick={() => void submitTenant()}><Save size={17} /> Save tenant</button></div>
       </section>}

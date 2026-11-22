@@ -38,7 +38,11 @@ const tenantSchema = z.object({
   password: z.string().optional(),
   rentDueDate: z.coerce.number().int().min(1).max(28).transform(String).optional().default('5'),
   leaseStart: z.string().refine(isValidDateOnly, 'Lease start must be a valid date in YYYY-MM-DD format.').optional().default(() => new Date().toISOString().slice(0, 10)),
-  leaseEnd: z.string().optional().default(''),
+  leaseEnd: z.preprocess(
+    (value) => value === undefined ? '' : value,
+    z.string().trim().min(1, 'Lease end date is required.')
+      .refine(isValidDateOnly, 'Lease end must be a valid date in YYYY-MM-DD format.')
+  ),
   monthlyRent: z.coerce.number().positive('Monthly rent must be greater than zero.'),
   depositAmount: optionalMoney.default(0),
   leaseDocumentUrl: z.union([z.string().url(), z.literal('')]).optional().default('')
@@ -46,6 +50,9 @@ const tenantSchema = z.object({
   if (!value.firstName) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['firstName'], message: 'First name is required.' });
   if (!value.lastName) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['lastName'], message: 'Last name is required.' });
   if (!value.username) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['username'], message: 'Username is required.' });
+  if (isValidDateOnly(value.leaseStart) && isValidDateOnly(value.leaseEnd) && value.leaseEnd <= value.leaseStart) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['leaseEnd'], message: 'Lease end date must be after the lease start date.' });
+  }
 });
 
 function emailInUse(context: NonNullable<ReturnType<typeof getWorkspaceContext>>, value: string, exceptId?: string) {
