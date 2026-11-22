@@ -219,7 +219,7 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     setError('')
   }
   const confirmPermanentDelete = async () => {
-    if (!pendingDeletion || deleteConfirmation.trim() !== 'DELETE') return
+    if (!pendingDeletion?.username || deleteConfirmation.trim().toLowerCase() !== pendingDeletion.username.trim().toLowerCase()) return
     const landlord = pendingDeletion
     setPendingDeletion(null)
     setBusyId(landlord.id)
@@ -227,7 +227,8 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     setError('')
     try {
       const result = await apiRequest<{ message: string }>(`/platform-admin/landlords/${encodeURIComponent(landlord.id)}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        body: JSON.stringify({ username: deleteConfirmation.trim() })
       })
       setFeedback(result.message)
       onRefresh()
@@ -432,15 +433,15 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
         <div>
           <span className="eyebrow">Permanent deletion</span>
           <h2 id="landlord-delete-dialog-title">Delete {pendingDeletion.name}?</h2>
-          <p id="landlord-delete-dialog-description">This permanently removes the landlord account, workspace users, properties, tenants, financial records, audit history, and uploaded files from Nyumbara. This cannot be undone. M-Pesa and card-provider records are managed externally and are not deleted by Nyumbara.</p>
+          <p id="landlord-delete-dialog-description">This permanently removes the landlord account, workspace users, properties, tenants, financial records, audit history, and uploaded files from Nyumbara. This cannot be undone. Enter the account username, <strong>{pendingDeletion.username || 'not set'}</strong>, to confirm. M-Pesa and card-provider records are managed externally and are not deleted by Nyumbara.</p>
         </div>
         <label className="platform-delete-confirmation">
-          <span>Type DELETE to confirm</span>
-          <input autoComplete="off" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} />
+          <span>Landlord username</span>
+          <input autoFocus autoComplete="off" disabled={!pendingDeletion.username} placeholder={pendingDeletion.username ? 'Enter the username shown above' : 'Set a username before deleting'} value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} />
         </label>
         <div className="dialog-actions">
-          <button className="secondary-button" autoFocus onClick={() => setPendingDeletion(null)}>Cancel</button>
-          <button className="primary-button danger" disabled={deleteConfirmation.trim() !== 'DELETE' || Boolean(busyId)} onClick={() => void confirmPermanentDelete()}><Trash2 size={16} /> Delete permanently</button>
+          <button className="secondary-button" onClick={() => setPendingDeletion(null)}>Cancel</button>
+          <button className="primary-button danger" disabled={!pendingDeletion.username || deleteConfirmation.trim().toLowerCase() !== pendingDeletion.username.trim().toLowerCase() || Boolean(busyId)} onClick={() => void confirmPermanentDelete()}><Trash2 size={16} /> Delete permanently</button>
         </div>
       </section>
     </div>}

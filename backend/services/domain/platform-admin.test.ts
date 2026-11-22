@@ -95,11 +95,12 @@ test('archiving and restoring a landlord retains account and workspace records',
 test('permanent deletion is limited to archived or deactivated landlords', () => {
   const db = database();
 
-  assert.deepEqual(deletePlatformLandlord(db, 'landlord_1'), { error: 'not-deletable' });
+  assert.deepEqual(deletePlatformLandlord(db, 'landlord_1', 'owner'), { error: 'not-deletable' });
   assert.equal(db.landlords.length, 1);
 
   db.landlords[0].accountStatus = 'deactivated';
-  assert.deepEqual(deletePlatformLandlord(db, 'missing'), { error: 'not-found' });
+  assert.deepEqual(deletePlatformLandlord(db, 'landlord_1', 'wrong-username'), { error: 'username-mismatch' });
+  assert.deepEqual(deletePlatformLandlord(db, 'missing', 'owner'), { error: 'not-found' });
   assert.equal(db.landlords.length, 1);
 });
 
@@ -202,7 +203,7 @@ test('permanent deletion removes landlord workspace data and returns uploaded do
     amount: 1000, currency: 'KES', status: 'paid', createdAt: '2026-01-01T00:00:00.000Z'
   });
 
-  const result = deletePlatformLandlord(db, 'landlord_1');
+  const result = deletePlatformLandlord(db, 'landlord_1', ' OWNER ');
 
   assert.equal('error' in result, false);
   if ('error' in result) return;
