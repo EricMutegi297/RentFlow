@@ -60,6 +60,7 @@ export function sanitizeLandlord(landlord: Landlord, access = getAccessMeta(land
           enabled: mpesaConfig.enabled,
           shortcode: mpesaConfig.shortcode,
           tillNumber: mpesaConfig.tillNumber,
+          callbackUrl: mpesaConfig.callbackUrl,
           environment: mpesaConfig.environment,
           transactionType: mpesaConfig.transactionType || 'CustomerPayBillOnline'
         }

@@ -410,3 +410,38 @@ test('platform workspace returns recent notifications with property name and uni
   assert.equal(platformWorkspace.notifications[0].unitCount, 64);
   assert.match(platformWorkspace.notifications[0].message, /Kilimani Court \(64 units\)/);
 });
+
+test('landlord workspace restores safe M-Pesa settings without exposing encrypted credentials', () => {
+  const db = database();
+  const configuredLandlord: Landlord = {
+    ...landlord,
+    mpesaConfig: {
+      shortcode: '123456',
+      tillNumber: '1886214',
+      consumerKeyEncrypted: 'encrypted-consumer-key',
+      consumerSecretEncrypted: 'encrypted-consumer-secret',
+      passkeyEncrypted: 'encrypted-passkey',
+      callbackUrl: 'https://api.example.test/api/mpesa/callback',
+      environment: 'production',
+      transactionType: 'CustomerBuyGoodsOnline',
+      enabled: true,
+      updatedAt: '2026-01-03T00:00:00.000Z'
+    }
+  };
+  db.landlords[0] = configuredLandlord;
+  const workspace = buildWorkspace(db, configuredLandlord, {
+    id: configuredLandlord.id,
+    name: configuredLandlord.name,
+    role: 'landlord',
+    landlordId: configuredLandlord.id
+  });
+
+  assert.equal(workspace.landlord.mpesa?.shortcode, '123456');
+  assert.equal(workspace.landlord.mpesa?.tillNumber, '1886214');
+  assert.equal(workspace.landlord.mpesa?.callbackUrl, 'https://api.example.test/api/mpesa/callback');
+  assert.equal(workspace.landlord.mpesa?.configured, true);
+  const serializedWorkspace = JSON.stringify(workspace);
+  assert.equal(serializedWorkspace.includes('encrypted-consumer-key'), false);
+  assert.equal(serializedWorkspace.includes('encrypted-consumer-secret'), false);
+  assert.equal(serializedWorkspace.includes('encrypted-passkey'), false);
+});

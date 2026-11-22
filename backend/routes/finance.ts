@@ -110,9 +110,9 @@ router.put('/mpesa-config', (req: AuthenticatedRequest, res) => {
   const parsed = z.object({
     shortcode: z.string().trim().min(5),
     tillNumber: z.string().trim().optional(),
-    consumerKey: z.string().trim().min(1),
-    consumerSecret: z.string().trim().min(1),
-    passkey: z.string().trim().min(1),
+    consumerKey: z.string().trim().min(1).optional(),
+    consumerSecret: z.string().trim().min(1).optional(),
+    passkey: z.string().trim().min(1).optional(),
     callbackUrl: z.string().url(),
     environment: z.enum(['sandbox', 'production']).default('sandbox'),
     transactionType: z.enum(['CustomerPayBillOnline', 'CustomerBuyGoodsOnline']).default('CustomerPayBillOnline'),
@@ -126,13 +126,29 @@ router.put('/mpesa-config', (req: AuthenticatedRequest, res) => {
     res.status(400).json({ message: 'Enter the Buy Goods Till number.' });
     return;
   }
+  const existingConfig = context.landlord.mpesaConfig;
+  let consumerKeyEncrypted = existingConfig?.consumerKeyEncrypted;
+  let consumerSecretEncrypted = existingConfig?.consumerSecretEncrypted;
+  let passkeyEncrypted = existingConfig?.passkeyEncrypted;
+  try {
+    if (parsed.data.consumerKey) consumerKeyEncrypted = encryptMpesaSecret(parsed.data.consumerKey);
+    if (parsed.data.consumerSecret) consumerSecretEncrypted = encryptMpesaSecret(parsed.data.consumerSecret);
+    if (parsed.data.passkey) passkeyEncrypted = encryptMpesaSecret(parsed.data.passkey);
+  } catch (error) {
+    res.status(500).json({ message: error instanceof Error ? error.message : 'Could not secure M-Pesa configuration.' });
+    return;
+  }
+  if (!consumerKeyEncrypted || !consumerSecretEncrypted || !passkeyEncrypted) {
+    res.status(400).json({ message: 'Enter a consumer key, consumer secret, and passkey to connect the account.' });
+    return;
+  }
   try {
     context.landlord.mpesaConfig = {
       shortcode: parsed.data.shortcode,
       tillNumber: parsed.data.tillNumber || undefined,
-      consumerKeyEncrypted: encryptMpesaSecret(parsed.data.consumerKey),
-      consumerSecretEncrypted: encryptMpesaSecret(parsed.data.consumerSecret),
-      passkeyEncrypted: encryptMpesaSecret(parsed.data.passkey),
+      consumerKeyEncrypted,
+      consumerSecretEncrypted,
+      passkeyEncrypted,
       callbackUrl: parsed.data.callbackUrl,
       environment: parsed.data.environment,
       transactionType: parsed.data.transactionType,
