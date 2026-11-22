@@ -40,12 +40,16 @@ export function setPlatformLandlordStatus(
 
 export function deletePlatformLandlord(
   db: DatabaseShape,
-  landlordId: string
-): { landlord: Landlord; documents: NonNullable<DatabaseShape['properties'][number]['documents']> } | { error: 'not-found' | 'not-deletable' } {
+  landlordId: string,
+  confirmedUsername: string
+): { landlord: Landlord; documents: NonNullable<DatabaseShape['properties'][number]['documents']> } | { error: 'not-found' | 'not-deletable' | 'username-mismatch' } {
   const landlord = db.landlords.find((item) => item.id === landlordId);
   if (!landlord) return { error: 'not-found' };
   if (landlord.accountStatus !== 'archived' && landlord.accountStatus !== 'deactivated') {
     return { error: 'not-deletable' };
+  }
+  if (!landlord.username || landlord.username.trim().toLowerCase() !== confirmedUsername.trim().toLowerCase()) {
+    return { error: 'username-mismatch' };
   }
 
   const documents = [

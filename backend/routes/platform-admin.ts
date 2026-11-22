@@ -17,6 +17,9 @@ const profileSchema = z.object({
 const statusSchema = z.object({
   status: z.enum(['active', 'deactivated', 'archived'])
 });
+const landlordDeletionConfirmationSchema = z.object({
+  username: z.string().trim().min(1, 'Enter the landlord username to confirm deletion.')
+});
 
 function platformAdmin(req: AuthenticatedRequest, res: Response) {
   if (req.auth?.role !== 'super_admin') {
@@ -153,12 +156,20 @@ router.delete('/landlords/:landlordId', async (req: AuthenticatedRequest, res) =
     return;
   }
 
-  const result = deletePlatformLandlord(context.db, landlordId);
+  const parsed = landlordDeletionConfirmationSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: parsed.error.issues[0]?.message || 'Enter the landlord username to confirm deletion.' });
+    return;
+  }
+
+  const result = deletePlatformLandlord(context.db, landlordId, parsed.data.username);
   if ('error' in result) {
     res.status(result.error === 'not-found' ? 404 : 409).json({
       message: result.error === 'not-found'
         ? 'Landlord account not found.'
-        : 'Only archived or deactivated landlord accounts can be permanently deleted.'
+        : result.error === 'not-deletable'
+          ? 'Only archived or deactivated landlord accounts can be permanently deleted.'
+          : 'The username does not match this landlord account. Nothing was deleted.'
     });
     return;
   }
