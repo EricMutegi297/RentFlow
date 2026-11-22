@@ -381,3 +381,32 @@ test('subscription renewal metadata totals completed rent collected last month o
 
   assert.equal(workspace.subscriptionPayment?.lastMonthRentCollected, 2000);
 });
+
+test('platform workspace returns recent notifications with property name and unit count', () => {
+  const db = database();
+  db.platformNotifications = [{
+    id: 'platform-notification-1',
+    type: 'property-created',
+    title: 'New property added',
+    message: 'New property added: Kilimani Court (64 units) by Primary Owner (primary@example.com).',
+    landlordId: landlord.id,
+    landlordName: landlord.name,
+    landlordEmail: landlord.email,
+    propertyId: 'property_new',
+    propertyName: 'Kilimani Court',
+    unitCount: 64,
+    emailStatus: 'sent',
+    createdAt: '2026-01-03T00:00:00.000Z'
+  }];
+  const platformWorkspace = buildPlatformWorkspace(db, {
+    id: 'admin-1',
+    name: 'Platform Admin',
+    role: 'super_admin',
+    landlordId: 'platform'
+  });
+
+  assert.equal(platformWorkspace.notifications.length, 1);
+  assert.equal(platformWorkspace.notifications[0].propertyName, 'Kilimani Court');
+  assert.equal(platformWorkspace.notifications[0].unitCount, 64);
+  assert.match(platformWorkspace.notifications[0].message, /Kilimani Court \(64 units\)/);
+});

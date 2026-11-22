@@ -9,6 +9,7 @@ import { paymentService } from '../services/domain/payment-service';
 import { reconcileMonthlyRentBalances } from '../services/domain/finance';
 import { email, validationMessage } from '../services/domain/validation';
 import { isEmailConfigured, sendLoginOtp, sendPasswordReset } from '../services/integrations/email';
+import { notifyPlatformAdmins } from '../services/domain/platform-notifications';
 
 const router = Router();
 
@@ -279,6 +280,7 @@ router.post('/signup', async (req, res) => {
   const actor = { id: landlord.id, name: landlord.name, role: 'landlord' as const, landlordId: landlord.id };
   recordAudit(db, actor, 'created', 'landlord-account', landlord.id, 'Landlord account created.');
   try {
+    await notifyPlatformAdmins(db, { type: 'landlord-signup', landlord });
     const challenge = await issueLoginOtp(db, landlord);
     res.status(201).json({ ...challenge, message: `Account created. Your two-month free trial has started. ${challenge.message}` });
   } catch (error) {

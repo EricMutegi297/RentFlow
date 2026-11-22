@@ -612,7 +612,19 @@ export function buildPlatformWorkspace(db: DatabaseShape, actor: { id: string; n
           status: payment.status,
           createdAt: payment.createdAt
         })),
-        recentActivity: db.auditLogs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20).map((event) => ({
+        notifications: (db.platformNotifications || []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50).map((notification) => ({
+          id: notification.id,
+          type: notification.type,
+          title: notification.title,
+          message: notification.message,
+          landlordName: notification.landlordName,
+          landlordEmail: notification.landlordEmail,
+          propertyName: notification.propertyName,
+          unitCount: notification.unitCount,
+          emailStatus: notification.emailStatus,
+          createdAt: notification.createdAt
+        })),
+        recentActivity: db.auditLogs.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20).map((event) => ({
           id: event.id,
           actorName: event.actorName,
           actorRole: event.actorRole,

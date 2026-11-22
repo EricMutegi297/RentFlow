@@ -1,10 +1,10 @@
 import { Fragment, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Activity, AlertTriangle, Archive, Check, CheckCircle2, CreditCard, Download, Edit3, FileSpreadsheet, LayoutDashboard, Power, Printer, Search, Trash2, Users, X } from 'lucide-react'
+import { Activity, AlertTriangle, Archive, Bell, Check, CheckCircle2, CreditCard, Download, Edit3, FileSpreadsheet, LayoutDashboard, Power, Printer, Search, Trash2, Users, X } from 'lucide-react'
 import { DashboardShell, Metric, SectionHeading } from '../../layouts/DashboardShell'
 import { ApiError, apiRequest } from '../../services/api'
 import type { PlatformWorkspace } from '../../types'
 
-type View = 'overview' | 'landlords' | 'subscriptions' | 'activity'
+type View = 'overview' | 'landlords' | 'subscriptions' | 'notifications' | 'activity'
 type PaymentFilter = 'all' | 'successful' | 'pending' | 'failed'
 type SubscriptionFilter = 'all' | SubscriptionTier
 
@@ -108,6 +108,7 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     const matchesSubscription = landlordSubscriptionFilter === 'all' || landlordTiers(item).some(({ tier }) => tier === landlordSubscriptionFilter)
     return matchesQuery && matchesSubscription
   }), [workspace.landlords, query, landlordSubscriptionFilter])
+  const notifications = workspace.notifications || []
   const completedPayments = workspace.subscriptionPayments.filter((payment) => ['completed', 'paid'].includes(normalizeStatus(payment.status)))
   const pendingPayments = workspace.subscriptionPayments.filter((payment) => ['pending', 'issued'].includes(normalizeStatus(payment.status)))
   const failedPayments = workspace.subscriptionPayments.filter((payment) => ['failed', 'expired'].includes(normalizeStatus(payment.status)))
@@ -246,6 +247,7 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     { id: 'overview' as const, label: 'Platform overview', icon: <LayoutDashboard size={17} /> },
     { id: 'landlords' as const, label: 'Landlord accounts', icon: <Users size={17} /> },
     { id: 'subscriptions' as const, label: 'Subscriptions', icon: <CreditCard size={17} /> },
+    { id: 'notifications' as const, label: 'Notifications', icon: <Bell size={17} /> },
     { id: 'activity' as const, label: 'Audit activity', icon: <Activity size={17} /> },
   ]
   return <DashboardShell workspace={workspace} active={active} nav={nav} loading={loading} onNavigate={setActive} onRefresh={onRefresh} onLogout={onLogout}>
@@ -292,6 +294,11 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
         <button type="button" className="panel overview-chart-card" onClick={() => setActive('activity')}>
           <SectionHeading title="Recent activity" />
           <div className="activity-list">{workspace.recentActivity.slice(0, 6).map((event) => <div className="activity-row" key={event.id}><strong>{event.action}</strong><span>{event.actorName} · {new Date(event.createdAt).toLocaleString()}</span></div>)}</div>
+        </button>
+        <button type="button" className="panel overview-chart-card" onClick={() => setActive('notifications')}>
+          <SectionHeading title="Recent notifications" />
+          <div className="activity-list">{notifications.slice(0, 4).map((notification) => <div className="activity-row" key={notification.id}><strong>{notification.title}</strong><span>{notification.message} · Email {statusLabel(notification.emailStatus)} · {new Date(notification.createdAt).toLocaleString()}</span></div>)}</div>
+          {notifications.length === 0 && <p className="muted">New signups and properties will appear here.</p>}
         </button>
       </div>
     </main>}
@@ -401,6 +408,15 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
             <td><span className={`status-badge ${statusTone(payment.status)}`}>{statusLabel(payment.status)}</span></td>
           </tr>
         })}</tbody></table></div>
+    </section>}
+    {active === 'notifications' && <section className="panel">
+      <SectionHeading title="Platform notifications" description="New landlord/manager signups and properties added across Nyumbara." />
+      {notifications.length === 0
+        ? <p className="muted">No platform notifications yet.</p>
+        : <div className="activity-list">{notifications.map((notification) => <div className="activity-row" key={notification.id}>
+          <strong>{notification.title}</strong>
+          <span>{notification.message} · Email {statusLabel(notification.emailStatus)} · {new Date(notification.createdAt).toLocaleString()}</span>
+        </div>)}</div>}
     </section>}
     {active === 'activity' && <section className="panel"><SectionHeading title="Audit activity" description="Platform events are retained for operational accountability." /><div className="activity-list">{workspace.recentActivity.map((event) => <div className="activity-row" key={event.id}><strong>{event.action} · {event.entityType}</strong><span>{event.actorName} ({event.actorRole}) · {new Date(event.createdAt).toLocaleString()}</span></div>)}</div></section>}
     {pendingStatusChange && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPendingStatusChange(null) }}>

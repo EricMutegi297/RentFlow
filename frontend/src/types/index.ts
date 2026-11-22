@@ -322,6 +322,18 @@ export type PlatformWorkspace = {
     }
   }>
   subscriptionPayments: Array<{ id: string; landlordId: string; plan: string; amount: number; status: string; createdAt: string }>
+  notifications?: Array<{
+    id: string
+    type: 'landlord-signup' | 'property-created'
+    title: string
+    message: string
+    landlordName: string
+    landlordEmail: string
+    propertyName?: string
+    unitCount?: number
+    emailStatus: 'pending' | 'sent' | 'partial' | 'failed' | 'skipped'
+    createdAt: string
+  }>
   recentActivity: Array<{ id: string; actorName: string; actorRole: UserRole; action: string; entityType: string; details?: string; createdAt: string }>
 }
 
