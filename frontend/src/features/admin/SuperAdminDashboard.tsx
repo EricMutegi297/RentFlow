@@ -132,6 +132,22 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     }
   })
   const maxSubscriptionRevenue = Math.max(1, workspace.summary.monthlyExpectedIncome, ...subscriptionTrend.map((item) => item.amount))
+  const landlordGrowthTrend = Array.from({ length: 6 }, (_, index) => {
+    const monthStart = new Date()
+    monthStart.setDate(1)
+    monthStart.setHours(0, 0, 0, 0)
+    monthStart.setMonth(monthStart.getMonth() - (5 - index))
+    const nextMonthStart = new Date(monthStart)
+    nextMonthStart.setMonth(nextMonthStart.getMonth() + 1)
+    return {
+      label: new Intl.DateTimeFormat('en', { month: 'short' }).format(monthStart),
+      count: workspace.landlords.filter((landlord) => {
+        const createdAt = new Date(landlord.createdAt).getTime()
+        return Number.isFinite(createdAt) && createdAt < nextMonthStart.getTime()
+      }).length
+    }
+  })
+  const maxLandlordCount = Math.max(1, ...landlordGrowthTrend.map((item) => item.count))
   const startEditing = (item: PlatformWorkspace['landlords'][number]) => {
     setEditingId(item.id)
     setEditForm({ name: item.name, email: item.email, username: item.username || '' })
@@ -211,6 +227,16 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
             {subscriptionTrend.map((item) => <div className="trend-column" key={item.label}>
               <strong>{item.amount ? `KSh ${item.amount.toLocaleString()}` : '—'}</strong>
               <div className="trend-bar-track"><i style={{ height: `${Math.max(item.amount ? 8 : 3, (item.amount / maxSubscriptionRevenue) * 100)}%` }} /></div>
+              <span>{item.label}</span>
+            </div>)}
+          </div>
+        </button>
+        <button type="button" className="panel overview-chart-card" onClick={() => setActive('landlords')}>
+          <SectionHeading title="Landlord growth" description="Cumulative landlord accounts by month, based on sign-up date." />
+          <div className="trend-chart compact-trend">
+            {landlordGrowthTrend.map((item) => <div className="trend-column" key={item.label}>
+              <strong>{item.count}</strong>
+              <div className="trend-bar-track"><i className="report-bar-color-2" style={{ height: `${Math.max(item.count ? 8 : 3, (item.count / maxLandlordCount) * 100)}%` }} /></div>
               <span>{item.label}</span>
             </div>)}
           </div>
