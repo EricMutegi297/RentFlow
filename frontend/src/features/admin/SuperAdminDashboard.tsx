@@ -1,10 +1,12 @@
 import { Fragment, useMemo, useState, type FormEvent } from 'react'
-import { Activity, Archive, Check, CreditCard, Edit3, LayoutDashboard, Power, Search, Users, X } from 'lucide-react'
+import { Activity, Archive, Check, CreditCard, Download, Edit3, FileSpreadsheet, LayoutDashboard, Power, Printer, Search, Users, X } from 'lucide-react'
 import { DashboardShell, Metric, SectionHeading } from '../../layouts/DashboardShell'
 import { ApiError, apiRequest } from '../../services/api'
 import type { PlatformWorkspace } from '../../types'
 
 type View = 'overview' | 'landlords' | 'subscriptions' | 'activity'
+type PaymentFilter = 'all' | 'successful' | 'pending' | 'failed'
+type SubscriptionFilter = 'all' | SubscriptionTier
 
 type SubscriptionTier = 'free-trial' | 'free' | 'basic' | 'standard' | 'premium' | 'enterprise' | 'unknown'
 
@@ -69,6 +71,16 @@ function formatKsh(amount: number | null) {
   return amount === null ? 'Custom quote' : `KSh ${amount.toLocaleString('en-KE')}`
 }
 
+function downloadCsv(filename: string, rows: Array<Array<string | number>>) {
+  const csv = rows.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\r\n')
+  const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }: {
   workspace: PlatformWorkspace
   onRefresh: () => void
@@ -77,15 +89,36 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
 }) {
   const [active, setActive] = useState<View>('overview')
   const [query, setQuery] = useState('')
+  const [landlordSubscriptionFilter, setLandlordSubscriptionFilter] = useState<SubscriptionFilter>('all')
+  const [paymentPlanFilter, setPaymentPlanFilter] = useState<SubscriptionFilter>('all')
   const [editingId, setEditingId] = useState('')
   const [editForm, setEditForm] = useState({ name: '', email: '', username: '' })
   const [busyId, setBusyId] = useState('')
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState('')
-  const landlords = useMemo(() => workspace.landlords.filter((item) => `${item.name} ${item.email} ${item.username || ''} ${item.plan}`.toLowerCase().includes(query.toLowerCase())), [workspace.landlords, query])
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('successful')
+  const landlords = useMemo(() => workspace.landlords.filter((item) => {
+    const matchesQuery = `${item.name} ${item.email} ${item.username || ''} ${item.plan}`.toLowerCase().includes(query.toLowerCase())
+    const matchesSubscription = landlordSubscriptionFilter === 'all' || landlordTiers(item).some(({ tier }) => tier === landlordSubscriptionFilter)
+    return matchesQuery && matchesSubscription
+  }), [workspace.landlords, query, landlordSubscriptionFilter])
   const completedPayments = workspace.subscriptionPayments.filter((payment) => ['completed', 'paid'].includes(normalizeStatus(payment.status)))
   const pendingPayments = workspace.subscriptionPayments.filter((payment) => ['pending', 'issued'].includes(normalizeStatus(payment.status)))
   const failedPayments = workspace.subscriptionPayments.filter((payment) => ['failed', 'expired'].includes(normalizeStatus(payment.status)))
+  const filteredSubscriptionPayments = paymentFilter === 'all'
+    ? workspace.subscriptionPayments
+    : paymentFilter === 'successful'
+      ? completedPayments
+      : paymentFilter === 'pending'
+        ? pendingPayments
+        : failedPayments
+  const planFilteredSubscriptionPayments = filteredSubscriptionPayments.filter((payment) => {
+    if (paymentPlanFilter === 'all') return true
+    const landlord = workspace.landlords.find((item) => item.id === payment.landlordId)
+    return landlord
+      ? landlordTiers(landlord).some(({ tier }) => tier === paymentPlanFilter) || normalizeStatus(payment.plan) === paymentPlanFilter
+      : normalizeStatus(payment.plan) === paymentPlanFilter
+  })
   const subscriptionTrend = Array.from({ length: 6 }, (_, index) => {
     const date = new Date()
     date.setMonth(date.getMonth() - (5 - index))
@@ -192,8 +225,26 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
       <SectionHeading title="Landlord accounts" description="Edit account details, manage workspace access, or archive an account while retaining its records." action={<label className="search-control"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search landlords" /></label>} />
       {feedback && <p className="form-context" role="status">{feedback}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="table-toolbar">
+        <label><span>Subscription plan</span><select value={landlordSubscriptionFilter} onChange={(event) => setLandlordSubscriptionFilter(event.target.value as SubscriptionFilter)}>
+          <option value="all">All plans</option>
+          {Object.entries(subscriptionTierLabels).map(([tier, label]) => <option value={tier} key={tier}>{label}</option>)}
+        </select></label>
+        <span className="muted">{landlords.length} landlord{landlords.length === 1 ? '' : 's'} shown</span>
+        <div className="row-actions">
+          <button className="secondary-button" onClick={() => window.print()}><Printer size={16} /> Print</button>
+          <button className="secondary-button" onClick={() => downloadCsv('nyumbara-landlords.csv', [
+            ['Landlord', 'Email', 'Username', 'Account access', 'Subscription plan', 'Monthly price (KSh)', 'Subscription status', 'Properties', 'Units', 'Tenants'],
+            ...landlords.map((item) => {
+              const isTrial = isFreeTrial(item)
+              const tiers = landlordTiers(item).map(({ tier }) => subscriptionTierLabels[tier]).join('; ')
+              return [item.name, item.email, item.username || '', item.accountStatus || 'active', tiers, isTrial ? 0 : item.subscriptionPricing?.total ?? 'Custom quote', item.subscriptionStatus, item.properties, item.units, item.tenants]
+            })
+          ])}><FileSpreadsheet size={16} /> Export CSV</button>
+        </div>
+      </div>
       <div className="table-wrap platform-table-wrap"><table className="platform-table platform-landlord-table"><thead><tr><th>Landlord</th><th>Username</th><th>Account access</th><th>Subscription plan</th><th>Monthly price</th><th>Subscription</th><th>Properties</th><th>Units</th><th>Tenants</th><th>Actions</th></tr></thead><tbody>{landlords.length === 0
-        ? <tr><td className="platform-empty-cell" colSpan={10}>{query ? 'No landlords match your search.' : 'No landlord accounts are available.'}</td></tr>
+        ? <tr><td className="platform-empty-cell" colSpan={10}>{query || landlordSubscriptionFilter !== 'all' ? 'No landlords match the current filters.' : 'No landlord accounts are available.'}</td></tr>
         : landlords.map((item) => {
         const accountStatus = item.accountStatus || 'active'
         const disabled = busyId === item.id || loading
@@ -229,14 +280,38 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     {active === 'subscriptions' && <section className="panel platform-subscriptions-panel">
       <SectionHeading title="Subscription payments" description="Review payment outcomes alongside each landlord’s current property tiers and monthly pricing." />
       <div className="metrics-grid compact platform-payment-metrics">
-        <Metric label="Payment attempts" value={workspace.subscriptionPayments.length} detail="All recorded attempts" />
-        <Metric label="Successful" value={completedPayments.length} detail="Payments completed" />
-        <Metric label="Pending" value={pendingPayments.length} detail="Awaiting confirmation" />
-        <Metric label="Failed" value={failedPayments.length} detail="Requires review" />
+        <Metric label="Payment attempts" value={workspace.subscriptionPayments.length} detail="All recorded attempts" onClick={() => setPaymentFilter('all')} selected={paymentFilter === 'all'} />
+        <Metric label="Successful" value={completedPayments.length} detail="Payments completed" onClick={() => setPaymentFilter('successful')} selected={paymentFilter === 'successful'} />
+        <Metric label="Pending" value={pendingPayments.length} detail="Awaiting confirmation" onClick={() => setPaymentFilter('pending')} selected={paymentFilter === 'pending'} />
+        <Metric label="Failed" value={failedPayments.length} detail="Requires review" onClick={() => setPaymentFilter('failed')} selected={paymentFilter === 'failed'} />
       </div>
-      <div className="table-wrap platform-table-wrap"><table className="platform-table platform-payment-table"><thead><tr><th>Date</th><th>Landlord</th><th>Subscription plan</th><th>Payment amount</th><th>Status</th></tr></thead><tbody>{workspace.subscriptionPayments.length === 0
-        ? <tr><td className="platform-empty-cell" colSpan={5}>No subscription payments have been recorded yet.</td></tr>
-        : workspace.subscriptionPayments.map((payment) => {
+      <div className="table-toolbar">
+        <label><span>Payment status</span><select value={paymentFilter} onChange={(event) => setPaymentFilter(event.target.value as PaymentFilter)}>
+          <option value="successful">Successful</option>
+          <option value="all">All payments</option>
+          <option value="pending">Pending</option>
+          <option value="failed">Failed</option>
+        </select></label>
+        <label><span>Subscription plan</span><select value={paymentPlanFilter} onChange={(event) => setPaymentPlanFilter(event.target.value as SubscriptionFilter)}>
+          <option value="all">All plans</option>
+          {Object.entries(subscriptionTierLabels).map(([tier, label]) => <option value={tier} key={tier}>{label}</option>)}
+        </select></label>
+        <span className="muted">{planFilteredSubscriptionPayments.length} result{planFilteredSubscriptionPayments.length === 1 ? '' : 's'} shown</span>
+        <div className="row-actions">
+          <button className="secondary-button" onClick={() => window.print()}><Printer size={16} /> Print</button>
+          <button className="secondary-button" onClick={() => downloadCsv('nyumbara-subscription-payments.csv', [
+            ['Date', 'Landlord', 'Email', 'Subscription plan', 'Payment amount (KSh)', 'Status'],
+            ...planFilteredSubscriptionPayments.map((payment) => {
+              const landlord = workspace.landlords.find((item) => item.id === payment.landlordId)
+              const tiers = landlord ? landlordTiers(landlord).map(({ tier }) => subscriptionTierLabels[tier]).join('; ') : paymentPlanLabel(payment.plan)
+              return [payment.createdAt, landlord?.name || 'Unknown landlord', landlord?.email || payment.landlordId, tiers, payment.amount, statusLabel(payment.status)]
+            })
+          ])}><Download size={16} /> Export CSV</button>
+        </div>
+      </div>
+      <div className="table-wrap platform-table-wrap"><table className="platform-table platform-payment-table"><thead><tr><th>Date</th><th>Landlord</th><th>Subscription plan</th><th>Payment amount</th><th>Status</th></tr></thead><tbody>{planFilteredSubscriptionPayments.length === 0
+        ? <tr><td className="platform-empty-cell" colSpan={5}>{workspace.subscriptionPayments.length === 0 ? 'No subscription payments have been recorded yet.' : 'No payments match the selected filters.'}</td></tr>
+        : planFilteredSubscriptionPayments.map((payment) => {
           const landlord = workspace.landlords.find((item) => item.id === payment.landlordId)
           const tiers = landlord ? landlordTiers(landlord) : []
           return <tr key={payment.id}>

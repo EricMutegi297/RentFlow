@@ -298,6 +298,7 @@ input:disabled, select:disabled, textarea:disabled, button:disabled { opacity: .
 .platform-payment-metrics .metric:nth-child(2) { border-top-color: #12b76a; }
 .platform-payment-metrics .metric:nth-child(3) { border-top-color: #f79009; }
 .platform-payment-metrics .metric:nth-child(4) { border-top-color: #f04438; }
+.platform-payment-metrics .metric-selected { border-color: #98a2b3; box-shadow: 0 5px 14px rgba(16, 24, 40, .09); background: #fafafa; }
 .clickable-row { cursor: pointer; transition: background .15s ease; }
 .clickable-row:hover, .clickable-row:focus { background: #f5fbf8; outline: none; }
 .status-badge, .category-label { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; border-radius: 999px; padding: 3px 8px; background: #f2f4f7; color: #475467; font-size: .72rem; font-weight: 750; text-transform: capitalize; white-space: nowrap; }
