@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Activity, AlertTriangle, Archive, Check, CheckCircle2, CreditCard, Download, Edit3, FileSpreadsheet, LayoutDashboard, Power, Printer, Search, Users, X } from 'lucide-react'
+import { Activity, AlertTriangle, Archive, Check, CheckCircle2, CreditCard, Download, Edit3, FileSpreadsheet, LayoutDashboard, Power, Printer, Search, Trash2, Users, X } from 'lucide-react'
 import { DashboardShell, Metric, SectionHeading } from '../../layouts/DashboardShell'
 import { ApiError, apiRequest } from '../../services/api'
 import type { PlatformWorkspace } from '../../types'
@@ -100,6 +100,8 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     landlord: PlatformWorkspace['landlords'][number]
     status: 'active' | 'deactivated' | 'archived'
   } | null>(null)
+  const [pendingDeletion, setPendingDeletion] = useState<PlatformWorkspace['landlords'][number] | null>(null)
+  const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('successful')
   const landlords = useMemo(() => workspace.landlords.filter((item) => {
     const matchesQuery = `${item.name} ${item.email} ${item.username || ''} ${item.plan}`.toLowerCase().includes(query.toLowerCase())
@@ -210,6 +212,32 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     setPendingStatusChange(null)
     await changeStatus(landlord, status)
   }
+  const requestPermanentDelete = (landlord: PlatformWorkspace['landlords'][number]) => {
+    setPendingDeletion(landlord)
+    setDeleteConfirmation('')
+    setFeedback('')
+    setError('')
+  }
+  const confirmPermanentDelete = async () => {
+    if (!pendingDeletion || deleteConfirmation.trim() !== 'DELETE') return
+    const landlord = pendingDeletion
+    setPendingDeletion(null)
+    setBusyId(landlord.id)
+    setFeedback('')
+    setError('')
+    try {
+      const result = await apiRequest<{ message: string }>(`/platform-admin/landlords/${encodeURIComponent(landlord.id)}`, {
+        method: 'DELETE'
+      })
+      setFeedback(result.message)
+      onRefresh()
+    } catch (actionError) {
+      setError(actionError instanceof ApiError ? actionError.message : actionError instanceof Error ? actionError.message : 'Could not permanently delete landlord.')
+    } finally {
+      setBusyId('')
+      setDeleteConfirmation('')
+    }
+  }
   const handleConfirmationKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') setPendingStatusChange(null)
   }
@@ -267,7 +295,7 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
       </div>
     </main>}
     {active === 'landlords' && <section className="panel">
-      <SectionHeading title="Landlord accounts" description="Edit account details, manage workspace access, or archive an account while retaining its records." action={<label className="search-control"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search landlords" /></label>} />
+      <SectionHeading title="Landlord accounts" description="Edit details, manage workspace access, archive accounts, or permanently remove archived and deactivated accounts." action={<label className="search-control"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search landlords" /></label>} />
       {feedback && <div className="platform-feedback-banner success" role="status" aria-live="polite"><CheckCircle2 size={19} /><span>{feedback}</span></div>}
       {error && <div className="platform-feedback-banner error" role="alert" aria-live="assertive"><AlertTriangle size={19} /><span>{error}</span></div>}
       <div className="table-toolbar">
@@ -311,6 +339,7 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
                 ? <button className="icon-button" title="Deactivate landlord" aria-label={`Deactivate ${item.name}`} disabled={disabled} onClick={() => requestStatusChange(item, 'deactivated')}><Power size={16} /></button>
                 : <button className="icon-button" title={accountStatus === 'archived' ? 'Restore landlord' : 'Activate landlord'} aria-label={`${accountStatus === 'archived' ? 'Restore' : 'Activate'} ${item.name}`} disabled={disabled} onClick={() => requestStatusChange(item, 'active')}><Check size={16} /></button>}
               {accountStatus !== 'archived' && <button className="icon-button danger" title="Archive landlord" aria-label={`Archive ${item.name}`} disabled={disabled} onClick={() => requestStatusChange(item, 'archived')}><Archive size={16} /></button>}
+              {accountStatus !== 'active' && <button className="icon-button danger" title="Permanently delete landlord" aria-label={`Permanently delete ${item.name}`} disabled={disabled} onClick={() => requestPermanentDelete(item)}><Trash2 size={16} /></button>}
             </div></td>
           </tr>
           {editingId === item.id && <tr><td colSpan={10}><form className="form-grid four-columns" onSubmit={(event) => void saveLandlord(event, item.id)}>
@@ -394,6 +423,24 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
           <button className={`primary-button ${pendingStatusChange.status === 'archived' || pendingStatusChange.status === 'deactivated' ? 'danger' : ''}`} disabled={Boolean(busyId)} onClick={() => void confirmStatusChange()}>
             {pendingStatusChange.status === 'archived' ? 'Archive account' : pendingStatusChange.status === 'deactivated' ? 'Deactivate account' : 'Restore access'}
           </button>
+        </div>
+      </section>
+    </div>}
+    {pendingDeletion && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPendingDeletion(null) }}>
+      <section className="decision-dialog platform-confirm-dialog platform-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="landlord-delete-dialog-title" aria-describedby="landlord-delete-dialog-description" tabIndex={-1} onKeyDown={(event) => { if (event.key === 'Escape') setPendingDeletion(null) }}>
+        <div className="dialog-icon danger"><Trash2 size={22} /></div>
+        <div>
+          <span className="eyebrow">Permanent deletion</span>
+          <h2 id="landlord-delete-dialog-title">Delete {pendingDeletion.name}?</h2>
+          <p id="landlord-delete-dialog-description">This permanently removes the landlord account, workspace users, properties, tenants, financial records, audit history, and uploaded files from Nyumbara. This cannot be undone. M-Pesa and card-provider records are managed externally and are not deleted by Nyumbara.</p>
+        </div>
+        <label className="platform-delete-confirmation">
+          <span>Type DELETE to confirm</span>
+          <input autoComplete="off" value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} />
+        </label>
+        <div className="dialog-actions">
+          <button className="secondary-button" autoFocus onClick={() => setPendingDeletion(null)}>Cancel</button>
+          <button className="primary-button danger" disabled={deleteConfirmation.trim() !== 'DELETE' || Boolean(busyId)} onClick={() => void confirmPermanentDelete()}><Trash2 size={16} /> Delete permanently</button>
         </div>
       </section>
     </div>}

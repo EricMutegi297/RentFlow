@@ -64,6 +64,9 @@ test('local document storage keeps a private file round-trip inside its configur
     assert.equal(storageKey, 'doc_a123');
     assert.equal(result.mimeType, 'application/pdf');
     assert.deepEqual(result.buffer, content);
+    await storage.delete(storageKey);
+    await storage.delete(storageKey);
+    await assert.rejects(storage.download(storageKey, 'application/pdf'));
     await assert.rejects(storage.download('../outside', 'application/pdf'), /storage key is invalid/i);
   } finally {
     await fs.rm(localDirectory, { recursive: true, force: true });

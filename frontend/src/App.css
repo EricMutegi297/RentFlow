@@ -219,6 +219,9 @@ input:disabled, select:disabled, textarea:disabled, button:disabled { opacity: .
 .platform-confirm-dialog { width: min(560px, 100%); border-color: #e4e7ec; border-radius: 12px; padding: 25px; box-shadow: 0 24px 64px rgba(16, 24, 40, .28); }
 .platform-confirm-dialog .dialog-icon { width: 46px; height: 46px; border-radius: 12px; }
 .platform-confirm-dialog .eyebrow { color: #667085; font-size: .72rem; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+.platform-delete-confirmation { grid-column: 1 / -1; display: grid; gap: 7px; color: #344054; font-size: .82rem; font-weight: 650; }
+.platform-delete-confirmation input { width: 100%; min-height: 42px; border: 1px solid #d0d5dd; border-radius: 8px; padding: 9px 11px; font: inherit; }
+.platform-delete-confirmation input:focus { outline: 3px solid rgba(180, 35, 24, .16); border-color: #b42318; }
 .primary-button.danger { border-color: #b42318; background: #b42318; }
 .primary-button.danger:hover { border-color: #912018; background: #912018; }
 .assignment-list { display: grid; gap: 8px; max-height: 330px; overflow-y: auto; padding-right: 2px; }

@@ -1,9 +1,10 @@
 import { Response, Router } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest, clearLoginOtpChallenge } from '../middleware/security';
-import { createId, readDb, writeDb } from '../models/store';
+import { createId, readDb, writeDb, writeDbAndWait } from '../models/store';
+import { createDocumentStorage, readDocumentStorageConfig } from '../services/integrations/document-storage';
 import { buildPlatformWorkspace } from '../services/domain/workspace';
-import { setPlatformLandlordStatus, updatePlatformLandlord } from '../services/domain/platform-admin';
+import { deletePlatformLandlord, setPlatformLandlordStatus, updatePlatformLandlord } from '../services/domain/platform-admin';
 
 const router = Router();
 
@@ -134,6 +135,66 @@ router.patch('/landlords/:landlordId/status', (req: AuthenticatedRequest, res) =
   writeDb(context.db);
   res.json({
     message: `Landlord account ${parsed.data.status}.`,
+    workspace: buildPlatformWorkspace(context.db, {
+      id: context.admin.id,
+      name: context.admin.name,
+      role: 'super_admin',
+      landlordId: 'platform'
+    })
+  });
+});
+
+router.delete('/landlords/:landlordId', async (req: AuthenticatedRequest, res) => {
+  const context = platformAdmin(req, res);
+  if (!context) return;
+  const landlordId = req.params.landlordId;
+  if (typeof landlordId !== 'string') {
+    res.status(400).json({ message: 'A single landlord ID is required.' });
+    return;
+  }
+
+  const result = deletePlatformLandlord(context.db, landlordId);
+  if ('error' in result) {
+    res.status(result.error === 'not-found' ? 404 : 409).json({
+      message: result.error === 'not-found'
+        ? 'Landlord account not found.'
+        : 'Only archived or deactivated landlord accounts can be permanently deleted.'
+    });
+    return;
+  }
+
+  const documentsByStorageKey = new Map(
+    result.documents.map((document) => [`${document.storageProvider}:${document.storageKey}`, document])
+  );
+  const documents = [...documentsByStorageKey.values()];
+  if (documents.length > 0) {
+    try {
+      const config = readDocumentStorageConfig();
+      if (documents.some((document) => document.storageProvider !== config.provider)) {
+        throw new Error('Stored document provider does not match the configured provider.');
+      }
+      const storage = createDocumentStorage(config);
+      for (const document of documents) await storage.delete(document.storageKey);
+    } catch (error) {
+      console.error('Failed to remove landlord documents before permanent account deletion.', error);
+      res.status(502).json({
+        message: 'Could not remove all uploaded files. The account records were not deleted; resolve the storage issue and retry.'
+      });
+      return;
+    }
+  }
+
+  try {
+    await writeDbAndWait(context.db);
+  } catch (error) {
+    console.error('Failed to persist permanent landlord account deletion.', error);
+    res.status(500).json({ message: 'The account deletion could not be completed. Refresh and check the account before retrying.' });
+    return;
+  }
+
+  clearLoginOtpChallenge(result.landlord);
+  res.json({
+    message: 'Landlord account and all Nyumbara workspace data were permanently deleted.',
     workspace: buildPlatformWorkspace(context.db, {
       id: context.admin.id,
       name: context.admin.name,
