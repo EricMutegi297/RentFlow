@@ -198,6 +198,10 @@ input:disabled, select:disabled, textarea:disabled, button:disabled { opacity: .
 .input-with-icon input { padding-left: 35px; }
 .form-actions, .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .form-error { margin: 0; padding: 10px 12px; border: 1px solid #fecdca; border-radius: 5px; background: #fef3f2; color: #b42318; font-size: .82rem; font-weight: 650; }
+.platform-feedback-banner { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid; border-radius: 8px; font-size: .84rem; font-weight: 650; line-height: 1.45; }
+.platform-feedback-banner svg { flex: 0 0 19px; margin-top: 1px; }
+.platform-feedback-banner.success { border-color: #abefc6; background: #ecfdf3; color: #067647; }
+.platform-feedback-banner.error { border-color: #fecdca; background: #fef3f2; color: #b42318; }
 .checkbox-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 .checkbox-label { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .checkbox-label input { accent-color: var(--brand); }
@@ -207,9 +211,16 @@ input:disabled, select:disabled, textarea:disabled, button:disabled { opacity: .
 .decision-dialog, .assignment-dialog { width: min(540px, 100%); max-height: min(720px, calc(100vh - 40px)); overflow-y: auto; border: 1px solid #d0d5dd; border-radius: 7px; background: white; padding: 22px; box-shadow: 0 24px 48px rgba(16, 24, 40, .24); }
 .decision-dialog { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 14px; }
 .dialog-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 6px; background: #ecfdf3; color: #067647; }
+.dialog-icon.warning { background: #fffaeb; color: #b54708; }
+.dialog-icon.danger { background: #fef3f2; color: #b42318; }
 .decision-dialog h2 { margin: 4px 0 7px; font-size: 1.15rem; }
 .decision-dialog p { margin: 0; color: #667085; font-size: .86rem; line-height: 1.5; }
 .dialog-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.platform-confirm-dialog { width: min(560px, 100%); border-color: #e4e7ec; border-radius: 12px; padding: 25px; box-shadow: 0 24px 64px rgba(16, 24, 40, .28); }
+.platform-confirm-dialog .dialog-icon { width: 46px; height: 46px; border-radius: 12px; }
+.platform-confirm-dialog .eyebrow { color: #667085; font-size: .72rem; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+.primary-button.danger { border-color: #b42318; background: #b42318; }
+.primary-button.danger:hover { border-color: #912018; background: #912018; }
 .assignment-list { display: grid; gap: 8px; max-height: 330px; overflow-y: auto; padding-right: 2px; }
 .assignment-option { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 11px; min-height: 58px; padding: 10px 12px; border: 1px solid #d0d5dd; border-radius: 6px; background: #fff; cursor: pointer; }
 .assignment-option:hover { border-color: #98a2b3; background: #f9fafb; }

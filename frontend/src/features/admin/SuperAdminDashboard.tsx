@@ -1,5 +1,5 @@
-import { Fragment, useMemo, useState, type FormEvent } from 'react'
-import { Activity, Archive, Check, CreditCard, Download, Edit3, FileSpreadsheet, LayoutDashboard, Power, Printer, Search, Users, X } from 'lucide-react'
+import { Fragment, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { Activity, AlertTriangle, Archive, Check, CheckCircle2, CreditCard, Download, Edit3, FileSpreadsheet, LayoutDashboard, Power, Printer, Search, Users, X } from 'lucide-react'
 import { DashboardShell, Metric, SectionHeading } from '../../layouts/DashboardShell'
 import { ApiError, apiRequest } from '../../services/api'
 import type { PlatformWorkspace } from '../../types'
@@ -96,6 +96,10 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
   const [busyId, setBusyId] = useState('')
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState('')
+  const [pendingStatusChange, setPendingStatusChange] = useState<{
+    landlord: PlatformWorkspace['landlords'][number]
+    status: 'active' | 'deactivated' | 'archived'
+  } | null>(null)
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('successful')
   const landlords = useMemo(() => workspace.landlords.filter((item) => {
     const matchesQuery = `${item.name} ${item.email} ${item.username || ''} ${item.plan}`.toLowerCase().includes(query.toLowerCase())
@@ -178,14 +182,12 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
       setBusyId('')
     }
   }
+  const requestStatusChange = (landlord: PlatformWorkspace['landlords'][number], status: 'active' | 'deactivated' | 'archived') => {
+    setPendingStatusChange({ landlord, status })
+    setFeedback('')
+    setError('')
+  }
   const changeStatus = async (item: PlatformWorkspace['landlords'][number], status: 'active' | 'deactivated' | 'archived') => {
-    const action = status === 'archived' ? 'archive' : status === 'active' ? 'activate or restore' : 'deactivate'
-    const details = status === 'archived'
-      ? 'This will block sign-in but retain the landlord and all associated records. Continue?'
-      : status === 'deactivated'
-        ? 'This will block sign-in for the landlord and their workspace users. All data will be retained. Continue?'
-        : 'This will restore access to the landlord workspace. Continue?'
-    if (!window.confirm(`${action[0].toUpperCase()}${action.slice(1)} ${item.name}? ${details}`)) return
     setBusyId(item.id)
     setFeedback('')
     setError('')
@@ -201,6 +203,15 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     } finally {
       setBusyId('')
     }
+  }
+  const confirmStatusChange = async () => {
+    if (!pendingStatusChange) return
+    const { landlord, status } = pendingStatusChange
+    setPendingStatusChange(null)
+    await changeStatus(landlord, status)
+  }
+  const handleConfirmationKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') setPendingStatusChange(null)
   }
   const nav = [
     { id: 'overview' as const, label: 'Platform overview', icon: <LayoutDashboard size={17} /> },
@@ -257,8 +268,8 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     </main>}
     {active === 'landlords' && <section className="panel">
       <SectionHeading title="Landlord accounts" description="Edit account details, manage workspace access, or archive an account while retaining its records." action={<label className="search-control"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search landlords" /></label>} />
-      {feedback && <p className="form-context" role="status">{feedback}</p>}
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {feedback && <div className="platform-feedback-banner success" role="status" aria-live="polite"><CheckCircle2 size={19} /><span>{feedback}</span></div>}
+      {error && <div className="platform-feedback-banner error" role="alert" aria-live="assertive"><AlertTriangle size={19} /><span>{error}</span></div>}
       <div className="table-toolbar">
         <label><span>Subscription plan</span><select value={landlordSubscriptionFilter} onChange={(event) => setLandlordSubscriptionFilter(event.target.value as SubscriptionFilter)}>
           <option value="all">All plans</option>
@@ -297,9 +308,9 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
             <td><div className="row-actions">
               <button className="icon-button" title="Edit landlord" aria-label={`Edit ${item.name}`} disabled={disabled} onClick={() => startEditing(item)}><Edit3 size={16} /></button>
               {accountStatus === 'active'
-                ? <button className="icon-button" title="Deactivate landlord" aria-label={`Deactivate ${item.name}`} disabled={disabled} onClick={() => void changeStatus(item, 'deactivated')}><Power size={16} /></button>
-                : <button className="icon-button" title={accountStatus === 'archived' ? 'Restore landlord' : 'Activate landlord'} aria-label={`${accountStatus === 'archived' ? 'Restore' : 'Activate'} ${item.name}`} disabled={disabled} onClick={() => void changeStatus(item, 'active')}><Check size={16} /></button>}
-              {accountStatus !== 'archived' && <button className="icon-button danger" title="Archive landlord" aria-label={`Archive ${item.name}`} disabled={disabled} onClick={() => void changeStatus(item, 'archived')}><Archive size={16} /></button>}
+                ? <button className="icon-button" title="Deactivate landlord" aria-label={`Deactivate ${item.name}`} disabled={disabled} onClick={() => requestStatusChange(item, 'deactivated')}><Power size={16} /></button>
+                : <button className="icon-button" title={accountStatus === 'archived' ? 'Restore landlord' : 'Activate landlord'} aria-label={`${accountStatus === 'archived' ? 'Restore' : 'Activate'} ${item.name}`} disabled={disabled} onClick={() => requestStatusChange(item, 'active')}><Check size={16} /></button>}
+              {accountStatus !== 'archived' && <button className="icon-button danger" title="Archive landlord" aria-label={`Archive ${item.name}`} disabled={disabled} onClick={() => requestStatusChange(item, 'archived')}><Archive size={16} /></button>}
             </div></td>
           </tr>
           {editingId === item.id && <tr><td colSpan={10}><form className="form-grid four-columns" onSubmit={(event) => void saveLandlord(event, item.id)}>
@@ -362,5 +373,29 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
         })}</tbody></table></div>
     </section>}
     {active === 'activity' && <section className="panel"><SectionHeading title="Audit activity" description="Platform events are retained for operational accountability." /><div className="activity-list">{workspace.recentActivity.map((event) => <div className="activity-row" key={event.id}><strong>{event.action} · {event.entityType}</strong><span>{event.actorName} ({event.actorRole}) · {new Date(event.createdAt).toLocaleString()}</span></div>)}</div></section>}
+    {pendingStatusChange && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPendingStatusChange(null) }}>
+      <section className="decision-dialog platform-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="landlord-status-dialog-title" aria-describedby="landlord-status-dialog-description" tabIndex={-1} onKeyDown={handleConfirmationKeyDown}>
+        <div className={`dialog-icon ${pendingStatusChange.status === 'archived' ? 'danger' : pendingStatusChange.status === 'deactivated' ? 'warning' : ''}`}>
+          {pendingStatusChange.status === 'archived' ? <Archive size={22} /> : pendingStatusChange.status === 'deactivated' ? <Power size={22} /> : <Check size={22} />}
+        </div>
+        <div>
+          <span className="eyebrow">Landlord account</span>
+          <h2 id="landlord-status-dialog-title">{pendingStatusChange.status === 'archived' ? 'Archive account?' : pendingStatusChange.status === 'deactivated' ? 'Deactivate account?' : 'Restore account access?'}</h2>
+          <p id="landlord-status-dialog-description">
+            {pendingStatusChange.status === 'archived'
+              ? `Archive ${pendingStatusChange.landlord.name}? Sign-in will be blocked, but the landlord and associated records will be retained.`
+              : pendingStatusChange.status === 'deactivated'
+                ? `Deactivate ${pendingStatusChange.landlord.name}? Sign-in will be blocked for this landlord and workspace users. All data will be retained.`
+                : `Restore ${pendingStatusChange.landlord.name}? This will allow sign-in to the landlord workspace again.`}
+          </p>
+        </div>
+        <div className="dialog-actions">
+          <button className="secondary-button" autoFocus onClick={() => setPendingStatusChange(null)}>Cancel</button>
+          <button className={`primary-button ${pendingStatusChange.status === 'archived' || pendingStatusChange.status === 'deactivated' ? 'danger' : ''}`} disabled={Boolean(busyId)} onClick={() => void confirmStatusChange()}>
+            {pendingStatusChange.status === 'archived' ? 'Archive account' : pendingStatusChange.status === 'deactivated' ? 'Deactivate account' : 'Restore access'}
+          </button>
+        </div>
+      </section>
+    </div>}
   </DashboardShell>
 }
