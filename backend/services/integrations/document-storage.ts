@@ -126,7 +126,7 @@ class LocalDocumentStorage implements DocumentStorage {
   }
 
   async delete(storageKey: string): Promise<void> {
-    await fs.unlink(localFilePath(this.config, storageKey));
+    await fs.rm(localFilePath(this.config, storageKey), { force: true });
   }
 }
 

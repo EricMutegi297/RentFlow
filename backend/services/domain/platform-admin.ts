@@ -37,3 +37,43 @@ export function setPlatformLandlordStatus(
   landlord.accountStatus = status;
   return landlord;
 }
+
+export function deletePlatformLandlord(
+  db: DatabaseShape,
+  landlordId: string
+): { landlord: Landlord; documents: NonNullable<DatabaseShape['properties'][number]['documents']> } | { error: 'not-found' | 'not-deletable' } {
+  const landlord = db.landlords.find((item) => item.id === landlordId);
+  if (!landlord) return { error: 'not-found' };
+  if (landlord.accountStatus !== 'archived' && landlord.accountStatus !== 'deactivated') {
+    return { error: 'not-deletable' };
+  }
+
+  const documents = [
+    ...db.properties.filter((item) => item.landlordId === landlordId).flatMap((item) => item.documents || []),
+    ...db.tenants.filter((item) => item.landlordId === landlordId).flatMap((item) => item.documents || []),
+    ...db.maintenanceIssues.filter((item) => item.landlordId === landlordId).flatMap((item) => item.documents || [])
+  ];
+  const removeOwnedRecords = <T extends { landlordId: string }>(records: T[]) =>
+    records.filter((item) => item.landlordId !== landlordId);
+
+  db.landlords = db.landlords.filter((item) => item.id !== landlordId);
+  db.coOwners = removeOwnedRecords(db.coOwners);
+  db.properties = removeOwnedRecords(db.properties);
+  db.tenants = removeOwnedRecords(db.tenants);
+  db.caretakers = removeOwnedRecords(db.caretakers);
+  db.payments = removeOwnedRecords(db.payments);
+  db.ledgerEntries = removeOwnedRecords(db.ledgerEntries || []);
+  db.tenantInvoices = removeOwnedRecords(db.tenantInvoices || []);
+  db.waterBills = removeOwnedRecords(db.waterBills);
+  db.garbageBills = removeOwnedRecords(db.garbageBills);
+  db.maintenanceIssues = removeOwnedRecords(db.maintenanceIssues);
+  db.notices = removeOwnedRecords(db.notices);
+  db.waterMeterReadings = removeOwnedRecords(db.waterMeterReadings);
+  db.auditLogs = db.auditLogs.filter((item) => item.landlordId !== landlordId && item.entityId !== landlordId);
+  db.mpesaTransactions = removeOwnedRecords(db.mpesaTransactions);
+  db.cardPaymentTransactions = removeOwnedRecords(db.cardPaymentTransactions || []);
+  db.subscriptionPayments = removeOwnedRecords(db.subscriptionPayments);
+  db.subscriptionInvoices = removeOwnedRecords(db.subscriptionInvoices);
+
+  return { landlord, documents };
+}
