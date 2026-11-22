@@ -120,6 +120,56 @@ test('caretaker tenant import persists valid rows and reports occupied, duplicat
       role: 'caretaker',
       landlordId: 'landlord-import-test',
     });
+    const tenantUrl = `http://127.0.0.1:${address.port}/landlords/landlord-import-test/tenants`;
+    const missingLeaseEndResponse = await fetch(tenantUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        propertyId: 'property-assigned',
+        unitId: 'unit-available',
+        fullName: 'Lease Check',
+        firstName: 'Lease',
+        lastName: 'Check',
+        username: 'leasecheck',
+        idNumber: 'LEASE-CHECK-ID',
+        phone: '0711111111',
+        email: 'lease-check@example.test',
+        leaseStart: '2026-11-15',
+        monthlyRent: '25000',
+      }),
+    });
+    assert.equal(missingLeaseEndResponse.status, 400);
+    const missingLeaseEnd = await missingLeaseEndResponse.json() as { message: string };
+    assert.match(missingLeaseEnd.message, /Lease end date is required/);
+
+    const invalidLeaseRangeResponse = await fetch(tenantUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        propertyId: 'property-assigned',
+        unitId: 'unit-available',
+        fullName: 'Lease Check',
+        firstName: 'Lease',
+        lastName: 'Check',
+        username: 'leasecheck',
+        idNumber: 'LEASE-CHECK-ID',
+        phone: '0711111111',
+        email: 'lease-check@example.test',
+        leaseStart: '2026-11-15',
+        leaseEnd: '2026-11-15',
+        monthlyRent: '25000',
+      }),
+    });
+    assert.equal(invalidLeaseRangeResponse.status, 400);
+    const invalidLeaseEnd = await invalidLeaseRangeResponse.json() as { message: string };
+    assert.match(invalidLeaseEnd.message, /Lease end date must be after the lease start date/);
+
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -128,10 +178,10 @@ test('caretaker tenant import persists valid rows and reports occupied, duplicat
       },
       body: JSON.stringify({
         rows: [
-          { propertyId: 'property-assigned', unitId: 'unit-available', firstName: 'Jane', lastName: 'Doe', username: 'janedoe', idNumber: 'NEW-ID', phone: '0711111111', email: 'jane@example.test', monthlyRent: '25000', depositAmount: '10000', leaseStart: '2026-11-15' },
+          { propertyId: 'property-assigned', unitId: 'unit-available', firstName: 'Jane', lastName: 'Doe', username: 'janedoe', idNumber: 'NEW-ID', phone: '0711111111', email: 'jane@example.test', monthlyRent: '25000', depositAmount: '10000', leaseStart: '2026-11-15', leaseEnd: '2027-11-14' },
           { propertyId: 'property-assigned', unitId: 'unit-occupied', firstName: 'Occupied', lastName: 'Tenant', username: 'occupied', idNumber: 'OCCUPIED-ID', phone: '0722222222', email: 'occupied@example.test', monthlyRent: '25000' },
-          { propertyId: 'property-assigned', unitId: 'unit-duplicate-email', firstName: 'Duplicate', lastName: 'Email', username: 'duplicate-email', idNumber: 'DUPLICATE-EMAIL-ID', phone: '0733333333', email: 'existing@example.test', monthlyRent: '25000' },
-          { propertyId: 'property-assigned', unitId: 'unit-duplicate-id', firstName: 'Duplicate', lastName: 'ID', username: 'duplicate-id', idNumber: 'EXISTING-ID', phone: '0744444444', email: 'duplicate-id@example.test', monthlyRent: '25000' },
+          { propertyId: 'property-assigned', unitId: 'unit-duplicate-email', firstName: 'Duplicate', lastName: 'Email', username: 'duplicate-email', idNumber: 'DUPLICATE-EMAIL-ID', phone: '0733333333', email: 'existing@example.test', monthlyRent: '25000', leaseEnd: '2027-11-14' },
+          { propertyId: 'property-assigned', unitId: 'unit-duplicate-id', firstName: 'Duplicate', lastName: 'ID', username: 'duplicate-id', idNumber: 'EXISTING-ID', phone: '0744444444', email: 'duplicate-id@example.test', monthlyRent: '25000', leaseEnd: '2027-11-14' },
           { propertyId: 'property-unassigned', unitId: 'unit-unassigned', firstName: 'Outside', lastName: 'Scope', username: 'outside-scope', idNumber: 'OUTSIDE-ID', phone: '0755555555', email: 'outside@example.test', monthlyRent: '25000' },
         ],
       }),
