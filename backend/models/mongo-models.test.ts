@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LandlordModel } from './mongo-models';
+import { LandlordModel, LedgerEntryModel } from './mongo-models';
 
 test('legacy landlords without card-payment configuration remain valid', async () => {
   const landlord = new LandlordModel({
@@ -16,4 +16,21 @@ test('legacy landlords without card-payment configuration remain valid', async (
   });
 
   await landlord.validate();
+});
+
+test('agreement ledger entries pass MongoDB schema validation', async () => {
+  const entry = new LedgerEntryModel({
+    id: 'ledger_agreement',
+    landlordId: 'landlord_1',
+    tenantId: 'tenant_1',
+    type: 'charge',
+    category: 'agreement',
+    description: 'Tenancy agreement fee',
+    debit: 1500,
+    credit: 0,
+    occurredAt: '2026-01-01T00:00:00.000Z',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  });
+
+  await entry.validate();
 });
