@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import type { PlatformNotification } from '../../models/store';
 
 export function isEmailConfigured() {
   return Boolean(
@@ -28,6 +29,42 @@ function invitationUrl(token: string) {
 
 function resetUrl(token: string) {
   return `${frontendUrl()}/?passwordReset=${encodeURIComponent(token)}`;
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[character] || character);
+}
+
+export function platformNotificationEmailContent(notification: PlatformNotification) {
+  const title = escapeHtml(notification.title);
+  const message = escapeHtml(notification.message);
+  return {
+    subject: notification.title,
+    text: `${notification.title}\n\n${notification.message}`,
+    html: `<h2>${title}</h2><p>${message}</p><p>Open the Nyumbara platform dashboard to review this activity.</p>`
+  };
+}
+
+export async function sendPlatformNotificationEmail(input: { email: string; notification: PlatformNotification }) {
+  if (!isEmailConfigured()) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Platform notification email delivery is not configured.');
+    }
+    return { delivered: false };
+  }
+
+  await createTransporter().sendMail({
+    from: process.env.EMAIL_FROM || process.env.GMAIL_USER || process.env.SMTP_USER,
+    to: input.email,
+    ...platformNotificationEmailContent(input.notification)
+  });
+  return { delivered: true };
 }
 
 export async function sendPasswordReset(input: { email: string; name: string; token: string }) {

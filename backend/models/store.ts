@@ -328,6 +328,21 @@ export interface NoticeDelivery {
   readAt?: string;
 }
 
+export interface PlatformNotification {
+  id: string;
+  type: 'landlord-signup' | 'property-created';
+  title: string;
+  message: string;
+  landlordId: string;
+  landlordName: string;
+  landlordEmail: string;
+  propertyId?: string;
+  propertyName?: string;
+  unitCount?: number;
+  emailStatus: 'pending' | 'sent' | 'partial' | 'failed' | 'skipped';
+  createdAt: string;
+}
+
 export interface GarbageBill {
   id: string;
   landlordId: string;
@@ -463,6 +478,7 @@ export interface DatabaseShape {
   garbageBills: GarbageBill[];
   maintenanceIssues: MaintenanceIssue[];
   notices: Notice[];
+  platformNotifications?: PlatformNotification[];
   waterMeterReadings: WaterMeterReading[];
   auditLogs: AuditLog[];
   mpesaTransactions: MpesaTransaction[];
@@ -488,6 +504,7 @@ const defaultDb: DatabaseShape = {
   garbageBills: [],
   maintenanceIssues: [],
   notices: [],
+  platformNotifications: [],
   waterMeterReadings: [],
   auditLogs: [],
   mpesaTransactions: [],

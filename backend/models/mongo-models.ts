@@ -14,6 +14,7 @@ import type {
   Notice,
   NoticeDelivery,
   Payment,
+  PlatformNotification,
   Property,
   PropertyUnit,
   SubscriptionInvoice,
@@ -410,6 +411,22 @@ const noticeSchema = new Schema<Notice>({
 noticeSchema.index({ landlordId: 1, createdAt: -1 });
 noticeSchema.index({ targetTenantIds: 1, createdAt: -1 });
 
+const platformNotificationSchema = new Schema<PlatformNotification>({
+  ...identity,
+  type: { type: String, required: true, enum: ['landlord-signup', 'property-created'] },
+  title: { type: String, required: true, trim: true },
+  message: { type: String, required: true },
+  landlordId: { type: String, required: true, index: true },
+  landlordName: { type: String, required: true, trim: true },
+  landlordEmail: { type: String, required: true, trim: true, lowercase: true },
+  propertyId: { type: String },
+  propertyName: { type: String, trim: true },
+  unitCount: { type: Number, min: 0 },
+  emailStatus: { type: String, required: true, enum: ['pending', 'sent', 'partial', 'failed', 'skipped'] },
+  createdAt: { type: String, required: true }
+}, schemaOptions);
+platformNotificationSchema.index({ createdAt: -1 });
+
 const waterMeterReadingSchema = new Schema<WaterMeterReading>({
   ...identity,
   landlordId: { type: String, required: true },
@@ -536,6 +553,7 @@ export const WaterBillModel = models.RentflowWaterBill || model<WaterBill>('Rent
 export const GarbageBillModel = models.RentflowGarbageBill || model<GarbageBill>('RentflowGarbageBill', garbageBillSchema, 'garbageBills');
 export const MaintenanceIssueModel = models.RentflowMaintenanceIssue || model<MaintenanceIssue>('RentflowMaintenanceIssue', maintenanceIssueSchema, 'maintenanceIssues');
 export const NoticeModel = models.RentflowNotice || model<Notice>('RentflowNotice', noticeSchema, 'notices');
+export const PlatformNotificationModel = models.RentflowPlatformNotification || model<PlatformNotification>('RentflowPlatformNotification', platformNotificationSchema, 'platformNotifications');
 export const WaterMeterReadingModel = models.RentflowWaterMeterReading || model<WaterMeterReading>('RentflowWaterMeterReading', waterMeterReadingSchema, 'waterMeterReadings');
 export const AuditLogModel = models.RentflowAuditLog || model<AuditLog>('RentflowAuditLog', auditLogSchema, 'auditLogs');
 export const MpesaTransactionModel = models.RentflowMpesaTransaction || model<MpesaTransaction>('RentflowMpesaTransaction', mpesaTransactionSchema, 'mpesaTransactions');
