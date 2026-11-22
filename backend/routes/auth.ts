@@ -109,13 +109,13 @@ function emailDeliveryErrorDetails(error: unknown) {
   };
 }
 
-async function issueLoginOtp(db: DatabaseShape, user: LoginMfaUser) {
+async function issueLoginOtp(db: DatabaseShape, user: LoginMfaUser, options: { allowCooldownBypass?: boolean } = {}) {
   if (!user.email.trim()) {
     throw new LoginMfaError(403, 'An email address is required for sign-in verification. Contact your landlord.');
   }
   const now = Date.now();
   const lastSentAt = user.loginOtpSentAt ? new Date(user.loginOtpSentAt).getTime() : 0;
-  if (lastSentAt && now - lastSentAt < loginOtpCooldownMs) {
+  if (!options.allowCooldownBypass && lastSentAt && now - lastSentAt < loginOtpCooldownMs) {
     throw new LoginMfaError(429, 'A verification code was sent recently. Check your email or wait a minute before trying again.');
   }
 
@@ -307,7 +307,7 @@ router.post('/login', async (req, res) => {
   }
 
   try {
-    const challenge = await issueLoginOtp(db, identity.user);
+    const challenge = await issueLoginOtp(db, identity.user, { allowCooldownBypass: true });
     res.json(challenge);
   } catch (error) {
     if (!(error instanceof LoginMfaError)) throw error;

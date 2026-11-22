@@ -85,7 +85,10 @@ export function DashboardShell<T extends string>({
   )
 }
 
-export function Metric({ label, value, detail }: { label: string; value: string | number; detail?: string }) {
+export function Metric({ label, value, detail, onClick }: { label: string; value: string | number; detail?: string; onClick?: () => void }) {
+  if (onClick) {
+    return <button type="button" className="metric metric-action" onClick={onClick}><span>{label}</span><strong>{value}</strong>{detail && <small>{detail}</small>}</button>
+  }
   return <div className="metric"><span>{label}</span><strong>{value}</strong>{detail && <small>{detail}</small>}</div>
 }
 

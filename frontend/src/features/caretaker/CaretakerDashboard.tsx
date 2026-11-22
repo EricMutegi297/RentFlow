@@ -24,7 +24,16 @@ const nav = [
 export function CaretakerDashboard({ workspace, loading, onAction, onDownload, onRefresh, onLogout }: { workspace: Workspace; loading: boolean; onAction: WorkspaceAction; onDownload: DownloadAction; onRefresh: () => void; onLogout: () => void }) {
   const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).has('cardPayment') ? 'finance' : 'overview')
   return <DashboardShell workspace={workspace} active={view} nav={nav} loading={loading} onNavigate={setView} onRefresh={onRefresh} onLogout={onLogout}>
-    {view === 'overview' && <div className="page-stack"><section className="metrics-grid compact"><Metric label="Assigned properties" value={workspace.properties.length} /><Metric label="Active tenants" value={workspace.summary.tenants} /><Metric label="Total arrears" value={currency.format(workspace.summary.arrears)} /><Metric label="Water + garbage (included)" value={currency.format(workspace.summary.waterOutstanding + workspace.summary.garbageOutstanding)} /><Metric label="Open maintenance" value={workspace.summary.openMaintenance} /></section><section className="panel"><SectionHeading title="Assigned portfolio" description="Your account can only manage the properties listed here." /><div className="portfolio-list">{workspace.properties.map((property) => <div key={property.id}><strong>{property.name}</strong><span>{property.location}</span><small>{property.units.filter((unit) => unit.occupied).length}/{property.units.length} occupied</small></div>)}</div></section></div>}
+    {view === 'overview' && <div className="page-stack">
+      <section className="metrics-grid compact">
+        <Metric label="Assigned properties" value={workspace.properties.length} onClick={() => setView('properties')} />
+        <Metric label="Active tenants" value={workspace.summary.tenants} onClick={() => setView('tenants')} />
+        <Metric label="Total arrears" value={currency.format(workspace.summary.arrears)} onClick={() => setView('finance')} />
+        <Metric label="Water + garbage" value={currency.format(workspace.summary.waterOutstanding + workspace.summary.garbageOutstanding)} detail="Included in arrears" onClick={() => setView('finance')} />
+        <Metric label="Open maintenance" value={workspace.summary.openMaintenance} onClick={() => setView('operations')} />
+      </section>
+      <section className="panel"><SectionHeading title="Assigned portfolio" description="Your account can only manage the properties listed here." /><div className="portfolio-list">{workspace.properties.map((property) => <div key={property.id}><strong>{property.name}</strong><span>{property.location}</span><small>{property.units.filter((unit) => unit.occupied).length}/{property.units.length} occupied</small></div>)}</div></section>
+    </div>}
     {view === 'properties' && <PropertiesView workspace={workspace} locked={workspace.access.locked} onAction={onAction} caretakerMode />}
     {view === 'tenants' && <PeopleView workspace={workspace} locked={workspace.access.locked} onAction={onAction} onRefresh={onRefresh} caretakerMode />}
     {view === 'leases' && <LeaseView workspace={workspace} locked={workspace.access.locked} onAction={onAction} />}

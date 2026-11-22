@@ -290,6 +290,7 @@ export type PlatformWorkspace = {
     occupancyRate: number
     collections: number
     subscriptions: number
+    monthlyExpectedIncome: number
     openMaintenance: number
   }
   landlords: Array<{

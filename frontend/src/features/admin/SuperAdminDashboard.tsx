@@ -86,6 +86,19 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
   const completedPayments = workspace.subscriptionPayments.filter((payment) => ['completed', 'paid'].includes(normalizeStatus(payment.status)))
   const pendingPayments = workspace.subscriptionPayments.filter((payment) => ['pending', 'issued'].includes(normalizeStatus(payment.status)))
   const failedPayments = workspace.subscriptionPayments.filter((payment) => ['failed', 'expired'].includes(normalizeStatus(payment.status)))
+  const subscriptionTrend = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date()
+    date.setMonth(date.getMonth() - (5 - index))
+    const month = date.toISOString().slice(0, 7)
+    const amount = completedPayments
+      .filter((payment) => payment.createdAt.startsWith(month))
+      .reduce((sum, payment) => sum + payment.amount, 0)
+    return {
+      label: new Intl.DateTimeFormat('en', { month: 'short' }).format(date),
+      amount
+    }
+  })
+  const maxSubscriptionRevenue = Math.max(1, workspace.summary.monthlyExpectedIncome, ...subscriptionTrend.map((item) => item.amount))
   const startEditing = (item: PlatformWorkspace['landlords'][number]) => {
     setEditingId(item.id)
     setEditForm({ name: item.name, email: item.email, username: item.username || '' })
@@ -145,16 +158,34 @@ export function SuperAdminDashboard({ workspace, onRefresh, onLogout, loading }:
     {active === 'overview' && <main>
       <SectionHeading title="Platform health" description="A secure view of Nyumbara operations across every landlord workspace." />
       <div className="metrics-grid">
-        <Metric label="Landlord accounts" value={workspace.summary.landlords} detail={`${workspace.summary.activeLandlords} active`} />
-        <Metric label="Properties" value={workspace.summary.properties} />
-        <Metric label="Units" value={workspace.summary.units} detail={`${workspace.summary.occupiedUnits} occupied · ${workspace.summary.vacantUnits} vacant`} />
-        <Metric label="Active tenants" value={workspace.summary.tenants} />
-        <Metric label="Subscription revenue" value={`KES ${workspace.summary.subscriptions.toLocaleString()}`} />
-        <Metric label="Open maintenance" value={workspace.summary.openMaintenance} />
+        <Metric label="Landlord accounts" value={workspace.summary.landlords} detail={`${workspace.summary.activeLandlords} active`} onClick={() => setActive('landlords')} />
+        <Metric label="Properties" value={workspace.summary.properties} onClick={() => setActive('landlords')} />
+        <Metric label="Units" value={workspace.summary.units} detail={`${workspace.summary.occupiedUnits} occupied · ${workspace.summary.vacantUnits} vacant`} onClick={() => setActive('landlords')} />
+        <Metric label="Active tenants" value={workspace.summary.tenants} onClick={() => setActive('landlords')} />
+        <Metric label="Monthly expected income" value={`KES ${workspace.summary.monthlyExpectedIncome.toLocaleString()}`} detail="Expected subscription revenue" onClick={() => setActive('subscriptions')} />
+        <Metric label="Subscription revenue" value={`KES ${workspace.summary.subscriptions.toLocaleString()}`} detail="Completed payments" onClick={() => setActive('subscriptions')} />
+        <Metric label="Open maintenance" value={workspace.summary.openMaintenance} onClick={() => setActive('activity')} />
       </div>
       <div className="dashboard-grid two-column">
-        <section className="panel"><SectionHeading title="Portfolio occupancy" /><div className="report-bar"><span>Occupied</span><strong>{workspace.summary.occupancyRate}%</strong><div className="bar-track"><i style={{ width: `${workspace.summary.occupancyRate}%` }} /></div></div><p className="muted">{workspace.summary.occupiedUnits} of {workspace.summary.units} units occupied platform-wide.</p></section>
-        <section className="panel"><SectionHeading title="Recent activity" /><div className="activity-list">{workspace.recentActivity.slice(0, 6).map((event) => <div className="activity-row" key={event.id}><strong>{event.action}</strong><span>{event.actorName} · {new Date(event.createdAt).toLocaleString()}</span></div>)}</div></section>
+        <button type="button" className="panel overview-chart-card" onClick={() => setActive('landlords')}>
+          <SectionHeading title="Portfolio occupancy" />
+          <div className="report-bar"><span>Occupied</span><strong>{workspace.summary.occupancyRate}%</strong><div className="bar-track"><i style={{ width: `${workspace.summary.occupancyRate}%` }} /></div></div>
+          <p className="muted">{workspace.summary.occupiedUnits} of {workspace.summary.units} units occupied platform-wide.</p>
+        </button>
+        <button type="button" className="panel overview-chart-card" onClick={() => setActive('subscriptions')}>
+          <SectionHeading title="Subscription revenue" description="Completed subscription collections over the last 6 months." />
+          <div className="trend-chart compact-trend">
+            {subscriptionTrend.map((item) => <div className="trend-column" key={item.label}>
+              <strong>{item.amount ? `KSh ${item.amount.toLocaleString()}` : '—'}</strong>
+              <div className="trend-bar-track"><i style={{ height: `${Math.max(item.amount ? 8 : 3, (item.amount / maxSubscriptionRevenue) * 100)}%` }} /></div>
+              <span>{item.label}</span>
+            </div>)}
+          </div>
+        </button>
+        <button type="button" className="panel overview-chart-card" onClick={() => setActive('activity')}>
+          <SectionHeading title="Recent activity" />
+          <div className="activity-list">{workspace.recentActivity.slice(0, 6).map((event) => <div className="activity-row" key={event.id}><strong>{event.action}</strong><span>{event.actorName} · {new Date(event.createdAt).toLocaleString()}</span></div>)}</div>
+        </button>
       </div>
     </main>}
     {active === 'landlords' && <section className="panel">
