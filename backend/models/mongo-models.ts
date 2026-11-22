@@ -279,7 +279,7 @@ const ledgerEntrySchema = new Schema<LedgerEntry>({
   invoiceId: { type: String, index: true },
   paymentId: { type: String, index: true },
   type: { type: String, required: true, enum: ['charge', 'payment', 'credit', 'adjustment', 'refund'] },
-  category: { type: String, required: true, enum: ['rent', 'water', 'garbage', 'deposit', 'adjustment', 'penalty', 'credit'] },
+  category: { type: String, required: true, enum: ['rent', 'water', 'garbage', 'deposit', 'agreement', 'adjustment', 'penalty', 'credit'] },
   description: { type: String, required: true },
   debit: { type: Number, required: true, min: 0 },
   credit: { type: Number, required: true, min: 0 },
