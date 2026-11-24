@@ -9,5 +9,8 @@ backend/node_modules/
 frontend/dist/
 backend/dist/
 private-documents/
+/backend/data/db.json
 .vscode/
 .DS_Store
+.vercel
+.env*

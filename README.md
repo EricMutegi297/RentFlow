@@ -201,3 +201,9 @@ npm run check
 ```
 
 This runs backend tests and builds, followed by frontend lint and production build checks.
+
+## Production data security
+
+Production API responses are marked `Cache-Control: private, no-store`, and HTTP Strict Transport Security is enabled. Configure the frontend API URL with HTTPS. Production MongoDB connections require TLS with certificate and hostname validation; do not disable certificate checks.
+
+MongoDB Atlas encryption at rest and backup encryption, Cloudinary storage protections, and encryption for the host's local disk are provider/host settings that must be verified separately. Application-level encryption is used for selected payment credentials, not every user or tenant field.

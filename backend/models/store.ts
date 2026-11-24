@@ -632,6 +632,12 @@ async function persistToMongo(data: DatabaseShape) {
   await mongoRepository.saveDatabaseShape(cloneDb(data));
 }
 
+export function mongoConnectionOptions(environment = process.env.NODE_ENV) {
+  return environment === 'production'
+    ? { tls: true, tlsAllowInvalidCertificates: false, tlsAllowInvalidHostnames: false }
+    : {};
+}
+
 export async function initializeStore() {
   ensureStore();
 
@@ -639,7 +645,7 @@ export async function initializeStore() {
 
   try {
     if (mongoose.connection.readyState === 0) {
-      await mongoose.connect(mongoUri);
+      await mongoose.connect(mongoUri, mongoConnectionOptions());
     }
 
     const mongoData = await mongoRepository.loadDatabaseShape();

@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LandlordModel, LedgerEntryModel, PlatformNotificationModel } from './mongo-models';
+import { mongoConnectionOptions } from './store';
+
+test('production MongoDB connections require validated TLS', () => {
+  assert.deepEqual(mongoConnectionOptions('production'), {
+    tls: true,
+    tlsAllowInvalidCertificates: false,
+    tlsAllowInvalidHostnames: false
+  });
+  assert.deepEqual(mongoConnectionOptions('development'), {});
+});
 
 test('legacy landlords without card-payment configuration remain valid', async () => {
   const landlord = new LandlordModel({

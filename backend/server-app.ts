@@ -24,7 +24,13 @@ const allowedOrigins = process.env.NODE_ENV === 'production'
   : [...developmentOrigins, ...configuredOrigins];
 
 app.disable('x-powered-by');
-app.use(helmet());
+app.use(helmet({
+  hsts: {
+    maxAge: 31536000,
+    includeSubDomains: true,
+    preload: false
+  }
+}));
 
 app.use(
   cors({
@@ -40,6 +46,10 @@ app.use(
   })
 );
 app.use(express.json({ limit: '1mb' }));
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  next();
+});
 app.use('/api/auth', rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 40,
