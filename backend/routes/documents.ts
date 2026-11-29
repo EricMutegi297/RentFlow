@@ -18,6 +18,8 @@ import {
   readDocumentStorageConfig,
   verifyDocumentDownloadSignature
 } from '../services/integrations/document-storage';
+import { inspectIdentityDocument } from '../services/integrations/identity-ocr';
+import type { IdentityOcrResult } from '../services/integrations/identity-ocr';
 
 const router = Router();
 const upload = multer({
@@ -184,6 +186,19 @@ function uploadDocument(category: DocumentCategory) {
       entityId = issue.id;
     }
 
+    let identityOcr: IdentityOcrResult | undefined;
+    if (category === 'tenant-id') {
+      try {
+        identityOcr = await inspectIdentityDocument(file.buffer, detectedMimeType);
+      } catch (error) {
+        console.error(
+          'Tenant ID OCR failed; the document requires manual review.',
+          error instanceof Error ? error.name : 'Unknown error'
+        );
+        identityOcr = { status: 'manual_review' };
+      }
+    }
+
     const documentId = createId('doc');
     const filename = safeFilename(file.originalname);
     const config = readDocumentStorageConfig();
@@ -216,7 +231,9 @@ function uploadDocument(category: DocumentCategory) {
       storageKey,
       uploadedById: context.actor.id,
       uploadedByRole: context.actor.role,
-      uploadedAt: new Date().toISOString()
+      uploadedAt: new Date().toISOString(),
+      ocrStatus: identityOcr?.status,
+      ocrConfidence: identityOcr?.confidence
     };
 
     if (rule.entityType === 'tenant') {
@@ -224,6 +241,12 @@ function uploadDocument(category: DocumentCategory) {
       tenant.documents ||= [];
       tenant.documents.push(asset);
       if (category === 'tenant-lease') tenant.agreementDocumentId = asset.id;
+      if (category === 'tenant-id') {
+        tenant.identityVerificationStatus = 'pending_review';
+        tenant.identityVerificationDocumentId = asset.id;
+        delete tenant.identityReviewedById;
+        delete tenant.identityReviewedAt;
+      }
     } else if (rule.entityType === 'property') {
       const property = context.db.properties.find((item) => item.id === entityId)!;
       property.documents ||= [];
@@ -251,7 +274,11 @@ function uploadDocument(category: DocumentCategory) {
     const signature = createDocumentDownloadSignature(context.landlord.id, asset.id, expiresAt, config.signingSecret);
     res.setHeader('Cache-Control', 'private, no-store');
     res.status(201).json({
-      message: 'Document uploaded.',
+      message: category === 'tenant-id'
+        ? identityOcr?.status === 'likely_id'
+          ? 'ID image uploaded. OCR found text consistent with a Kenyan ID card; staff review is still required.'
+          : 'ID image uploaded for staff review. OCR could not confirm that it is a Kenyan ID card.'
+        : 'Document uploaded.',
       document: safeDocument(asset),
       downloadUrl: `/api/landlords/${encodeURIComponent(context.landlord.id)}/documents/${encodeURIComponent(asset.id)}/content?expiresAt=${expiresAt}&signature=${signature}`,
       expiresAt: new Date(expiresAt * 1000).toISOString()

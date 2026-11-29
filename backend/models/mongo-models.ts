@@ -53,7 +53,9 @@ const documentAssetSchema = new Schema<DocumentAsset>({
   storageKey: { type: String, required: true },
   uploadedById: { type: String, required: true },
   uploadedByRole: { type: String, required: true, enum: userRoles },
-  uploadedAt: { type: String, required: true }
+  uploadedAt: { type: String, required: true },
+  ocrStatus: { type: String, enum: ['likely_id', 'manual_review', 'not_scanned'] },
+  ocrConfidence: { type: Number, min: 0, max: 100 }
 }, { ...schemaOptions, _id: false });
 
 const superAdminSchema = new Schema<SuperAdmin>({
@@ -178,6 +180,10 @@ const tenantSchema = new Schema<Tenant>({
   accountActive: { type: Boolean },
   profileComplete: { type: Boolean },
   idDocumentUrl: { type: String },
+  identityVerificationStatus: { type: String, enum: ['pending_review', 'approved', 'rejected'] },
+  identityVerificationDocumentId: { type: String },
+  identityReviewedById: { type: String },
+  identityReviewedAt: { type: String },
   nextOfKinFirstName: { type: String },
   nextOfKinLastName: { type: String },
   nextOfKinPhone: { type: String },

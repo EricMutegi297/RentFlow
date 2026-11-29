@@ -319,7 +319,6 @@ router.put('/tenants/:tenantId/profile', async (req: AuthenticatedRequest, res) 
   const context = getWorkspaceContext(req, res);
   if (!context || !requireRole(context, res, ['tenant']) || context.actor.id !== req.params.tenantId) return;
   const parsed = z.object({
-    idDocumentUrl: z.string().min(1, 'Attach a copy of your ID.'),
     nextOfKinFirstName: nonEmpty,
     nextOfKinLastName: nonEmpty,
     nextOfKinPhone: nonEmpty,
@@ -337,10 +336,61 @@ router.put('/tenants/:tenantId/profile', async (req: AuthenticatedRequest, res) 
     res.status(404).json({ message: 'Tenant account not found.' });
     return;
   }
+  const uploadedIdentityDocument = tenant.documents?.some((document) =>
+    document.id === tenant.identityVerificationDocumentId && document.category === 'tenant-id'
+  );
+  if (!uploadedIdentityDocument) {
+    res.status(400).json({ message: 'Upload a clear image of your national ID card before completing your profile.' });
+    return;
+  }
+  delete tenant.idDocumentUrl;
+  tenant.identityVerificationStatus ||= 'pending_review';
   Object.assign(tenant, parsed.data, { profileComplete: true });
   context.actor.profileComplete = true;
   recordAudit(context.db, context.actor, 'completed', 'tenant-profile', tenant.id);
   sendWorkspace(res, context, 'Profile updated successfully.');
+});
+
+router.patch('/tenants/:tenantId/identity-review', (req: AuthenticatedRequest, res) => {
+  const context = getWorkspaceContext(req, res);
+  if (!context || !ensureUnlocked(context, res) || !requireRole(context, res, ['landlord', 'co_owner', 'caretaker'])) return;
+  const parsed = z.object({ status: z.enum(['approved', 'rejected']) }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: validationMessage(parsed.error) });
+    return;
+  }
+  const tenant = context.db.tenants.find((item) => item.id === req.params.tenantId && item.landlordId === context.landlord.id);
+  if (!tenant) {
+    res.status(404).json({ message: 'Tenant not found.' });
+    return;
+  }
+  if (!requirePropertyAccess(context, res, tenant.propertyId)) return;
+  const hasCurrentIdentityDocument = tenant.documents?.some((document) =>
+    document.id === tenant.identityVerificationDocumentId && document.category === 'tenant-id'
+  );
+  if (!hasCurrentIdentityDocument || tenant.identityVerificationStatus !== 'pending_review') {
+    res.status(409).json({ message: 'There is no pending ID document to review.' });
+    return;
+  }
+
+  tenant.identityVerificationStatus = parsed.data.status;
+  tenant.identityReviewedById = context.actor.id;
+  tenant.identityReviewedAt = new Date().toISOString();
+  if (parsed.data.status === 'rejected') tenant.profileComplete = false;
+  recordAudit(
+    context.db,
+    context.actor,
+    parsed.data.status === 'approved' ? 'verified' : 'rejected',
+    'tenant-identity',
+    tenant.id
+  );
+  sendWorkspace(
+    res,
+    context,
+    parsed.data.status === 'approved'
+      ? 'Tenant ID approved.'
+      : 'Tenant ID rejected. The tenant must submit a clearer image.'
+  );
 });
 
 router.post('/tenants/:tenantId/transfer', (req: AuthenticatedRequest, res) => {

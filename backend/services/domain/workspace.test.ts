@@ -121,6 +121,25 @@ const actor: Actor = {
   propertyIds: ['property_shared']
 };
 
+test('workspace hides legacy ID data while exposing identity review status', () => {
+  const db = database();
+  db.tenants[0].idDocumentUrl = 'data:image/png;base64,private-id-image';
+  db.tenants[0].identityVerificationStatus = 'pending_review';
+  const landlordActor: Actor = {
+    id: landlord.id,
+    name: landlord.name,
+    role: 'landlord',
+    landlordId: landlord.id
+  };
+
+  const workspace = buildWorkspace(db, landlord, landlordActor);
+  const visibleTenant = workspace.tenants.find((tenant) => tenant.id === 'tenant_shared');
+
+  assert.ok(visibleTenant);
+  assert.equal('idDocumentUrl' in visibleTenant, false);
+  assert.equal(visibleTenant.identityVerificationStatus, 'pending_review');
+});
+
 test('workspace monthly subscription price reflects all properties and the multi-property discount', () => {
   const db = database();
   db.properties[0].units = Array.from({ length: 5 }, (_, index) => ({

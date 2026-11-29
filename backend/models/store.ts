@@ -83,6 +83,8 @@ export type DocumentCategory =
   | 'property-document'
   | 'maintenance-photo';
 
+export type TenantIdentityReviewStatus = 'pending_review' | 'approved' | 'rejected';
+
 export interface DocumentAsset {
   id: string;
   landlordId: string;
@@ -97,6 +99,8 @@ export interface DocumentAsset {
   uploadedById: string;
   uploadedByRole: UserRole;
   uploadedAt: string;
+  ocrStatus?: 'likely_id' | 'manual_review' | 'not_scanned';
+  ocrConfidence?: number;
 }
 
 export interface CoOwner extends LoginOtpFields {
@@ -166,6 +170,10 @@ export interface Tenant extends LoginOtpFields {
   accountActive?: boolean;
   profileComplete?: boolean;
   idDocumentUrl?: string;
+  identityVerificationStatus?: TenantIdentityReviewStatus;
+  identityVerificationDocumentId?: string;
+  identityReviewedById?: string;
+  identityReviewedAt?: string;
   nextOfKinFirstName?: string;
   nextOfKinLastName?: string;
   nextOfKinPhone?: string;

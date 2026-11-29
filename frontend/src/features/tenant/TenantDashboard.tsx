@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, FileText, Home, LayoutDashboard, ReceiptText, Wrench } from 'lucide-react'
+import { Bell, FileText, Home, LayoutDashboard, ReceiptText, ShieldCheck, Wrench } from 'lucide-react'
 import { DashboardShell, Metric, SectionHeading } from '../../layouts/DashboardShell'
 import { currency, propertyName, shortDate } from '../../services/format'
 import type { DownloadAction, Workspace, WorkspaceAction } from '../../types'
@@ -45,6 +45,10 @@ export function TenantDashboard({ workspace, loading, onAction, onDownload, onRe
     return date
   })()
   return <DashboardShell workspace={workspace} active={view} nav={nav} loading={loading} onNavigate={setView} onRefresh={onRefresh} onLogout={onLogout}>
+    {tenant && workspace.currentUser.identityVerificationStatus === 'pending_review' && <section className="panel agreement-reminder" role="status">
+      <ShieldCheck size={19} />
+      <span>Your national ID image has been received. OCR is only a screening aid; a landlord, co-owner or manager must review it. You can continue using Nyumbara while review is pending.</span>
+    </section>}
     {tenant && workspace.currentUser.agreementUploadDueAt && !workspace.currentUser.agreementUploaded && !workspace.currentUser.agreementUploadRequired && <section className="panel agreement-reminder" role="status">
       <FileText size={19} />
       <span>Please upload your signed tenancy agreement by {shortDate(workspace.currentUser.agreementUploadDueAt)}. Access will be restricted if it is not uploaded within the first week.</span>

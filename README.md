@@ -165,6 +165,12 @@ The application has schema indexes for unique identities and tenant/property loo
 
 On startup, legacy MongoDB records that are missing an application `id` are assigned their existing MongoDB `_id` as the application ID before collection synchronization. This preserves the existing record and prevents the sync from trying to insert a second user with the same unique email.
 
+### Tenant national ID OCR and review
+
+Tenant profile setup requires an ID-card upload. Image uploads are screened on the Render API with Tesseract.js and its bundled English model; the image is not sent to an external OCR service, and extracted OCR text is not retained. The ID file itself is stored through the existing private Cloudinary document-storage flow. PDF uploads are accepted but are marked for manual review because the OCR path processes images only.
+
+OCR only labels a file as likely to contain Kenyan ID-card text or needing manual review. It does not authenticate the card. Landlords, co-owners, and assigned caretakers can open the private ID image and approve it or reject it; rejected tenants must upload a clearer image. Tenants can use their workspace while review is pending. Never treat OCR confidence as proof of identity.
+
 ## M-Pesa
 
 `MPESA_MODE=simulation` completes local transactions without contacting Safaricom. For sandbox or live use, configure the Daraja consumer key, consumer secret, shortcode, passkey, and a public HTTPS callback URL, then set `MPESA_MODE=live`. Use `MPESA_ENV=sandbox` until the Daraja application is approved for production.

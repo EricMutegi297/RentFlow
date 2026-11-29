@@ -20,6 +20,7 @@ export type CurrentUser = {
   agreementUploadDueAt?: string
   agreementUploaded?: boolean
   agreementUploadRequired?: boolean
+  identityVerificationStatus?: 'pending_review' | 'approved' | 'rejected'
 }
 
 export type PropertyUnit = {
@@ -82,7 +83,18 @@ export type Tenant = {
   accountActive?: boolean
   vacatedAt?: string
   profileComplete?: boolean
-  idDocumentUrl?: string
+  identityVerificationStatus?: 'pending_review' | 'approved' | 'rejected'
+  identityVerificationDocumentId?: string
+  identityReviewedById?: string
+  identityReviewedAt?: string
+  documents?: Array<{
+    id: string
+    category: 'tenant-id' | 'tenant-lease' | 'property-photo' | 'property-document' | 'maintenance-photo'
+    filename: string
+    uploadedAt: string
+    ocrStatus?: 'likely_id' | 'manual_review' | 'not_scanned'
+    ocrConfidence?: number
+  }>
   nextOfKinFirstName?: string
   nextOfKinLastName?: string
   nextOfKinPhone?: string

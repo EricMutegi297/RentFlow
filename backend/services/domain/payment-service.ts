@@ -7,8 +7,10 @@ import {
   Landlord,
   MpesaTransaction,
   Payment,
+  SubscriptionInvoice,
   SubscriptionPayment,
   Tenant,
+  TenantInvoice,
   UserRole,
   WaterBill,
   createId,
@@ -236,7 +238,7 @@ async function mongoReconcileCompletedSubscription(landlordId: string): Promise<
 
         const [landlord, invoice] = await Promise.all([
           LandlordModel.findOne({ id: landlordId }, { _id: 0 }).session(session).lean<Landlord>().exec(),
-          SubscriptionInvoiceModel.findOne({ id: payment.invoiceId, landlordId }, { _id: 0 }).session(session).lean().exec()
+          SubscriptionInvoiceModel.findOne({ id: payment.invoiceId, landlordId }, { _id: 0 }).session(session).lean<SubscriptionInvoice>().exec()
         ]);
         if (!landlord || !invoice) {
           throw new Error('The confirmed subscription payment is missing its landlord or invoice.');
@@ -329,12 +331,12 @@ async function mongoCompleteMpesa(
         tenant ? WaterBillModel.find({ tenantId: tenant.id, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<WaterBill[]>().exec() : [],
         tenant ? GarbageBillModel.find({ tenantId: tenant.id, landlordId: transaction.landlordId }, { _id: 0 }).session(session).lean<GarbageBill[]>().exec() : [],
         transaction.purpose === 'subscription' ? LandlordModel.findOne({ id: transaction.landlordId }, { _id: 0 }).session(session).lean<Landlord>().exec() : null,
-        SubscriptionPaymentModel.findOne({ transactionId: transaction.id }, { _id: 0 }).session(session).lean().exec(),
-        transaction.tenantId ? TenantInvoiceModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean().exec() : [],
+        SubscriptionPaymentModel.findOne({ transactionId: transaction.id }, { _id: 0 }).session(session).lean<SubscriptionPayment>().exec(),
+        transaction.tenantId ? TenantInvoiceModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'paid' } }, { _id: 0 }).session(session).lean<TenantInvoice[]>().exec() : [],
         transaction.tenantId ? PaymentModel.find({ tenantId: transaction.tenantId, landlordId: transaction.landlordId, status: { $ne: 'failed' } }, { _id: 0 }).session(session).lean<Payment[]>().exec() : []
       ]);
       const subscriptionInvoice = subscriptionPayment
-        ? await SubscriptionInvoiceModel.findOne({ id: subscriptionPayment.invoiceId }, { _id: 0 }).session(session).lean().exec()
+        ? await SubscriptionInvoiceModel.findOne({ id: subscriptionPayment.invoiceId }, { _id: 0 }).session(session).lean<SubscriptionInvoice>().exec()
         : null;
       const previousPaymentIds = new Set(payments.map((payment) => payment.id));
       const db = {

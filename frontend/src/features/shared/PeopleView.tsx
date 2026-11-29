@@ -1,8 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { ArrowLeftRight, Building2, Download, Edit3, KeyRound, Plus, Printer, Save, Search, Trash2, Upload, UserMinus, Users, X } from 'lucide-react'
+import { ArrowLeftRight, Building2, CheckCircle2, Download, Edit3, KeyRound, Plus, Printer, Save, Search, Trash2, Upload, UserMinus, Users, X, XCircle } from 'lucide-react'
 import { EmptyState, SectionHeading } from '../../layouts/DashboardShell'
 import { currency, propertyName, shortDate } from '../../services/format'
-import { ApiError, apiRequest } from '../../services/api'
+import { ApiError, apiRequest, downloadProtected } from '../../services/api'
 import { parseCsv } from '../../services/csv'
 import type { Caretaker, Tenant, Workspace, WorkspaceAction } from '../../types'
 
@@ -73,6 +73,7 @@ export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMo
   const [tab, setTab] = useState<'tenants' | 'caretakers'>(initialTab)
   const [tenantForm, setTenantForm] = useState(emptyTenant)
   const [tenantFormError, setTenantFormError] = useState('')
+  const [identityReviewError, setIdentityReviewError] = useState('')
   const [caretakerForm, setCaretakerForm] = useState(emptyCaretaker)
   const [editingTenant, setEditingTenant] = useState<string | null>(null)
   const [editingCaretaker, setEditingCaretaker] = useState<string | null>(null)
@@ -220,6 +221,28 @@ export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMo
     const ok = await onAction(editingTenant ? `/tenants/${editingTenant}` : '/tenants', tenantForm, editingTenant ? 'PUT' : 'POST')
     if (ok) closeForm()
   }
+  const reviewTenantIdentity = async (tenant: Tenant, status: 'approved' | 'rejected') => {
+    setIdentityReviewError('')
+    await onAction(`/tenants/${encodeURIComponent(tenant.id)}/identity-review`, { status }, 'PATCH')
+  }
+  const downloadTenantIdentity = async (tenant: Tenant) => {
+    const document = tenant.documents?.find((item) =>
+      item.id === tenant.identityVerificationDocumentId && item.category === 'tenant-id'
+    )
+    if (!document) {
+      setIdentityReviewError(`No current ID image is available for ${tenant.fullName}.`)
+      return
+    }
+    setIdentityReviewError('')
+    try {
+      const { downloadUrl } = await apiRequest<{ downloadUrl: string }>(
+        `/landlords/${encodeURIComponent(workspace.landlord.id)}/documents/${encodeURIComponent(document.id)}/download-url`
+      )
+      await downloadProtected(downloadUrl, document.filename)
+    } catch (downloadError) {
+      setIdentityReviewError(downloadError instanceof Error ? downloadError.message : 'The ID image could not be downloaded.')
+    }
+  }
   const submitCaretaker = async () => {
     setCaretakerFormError('')
     const trimmed = {
@@ -345,11 +368,42 @@ export function PeopleView({ workspace, locked, onAction, onRefresh, caretakerMo
           <label className="span-two"><span>Lease document URL (optional)</span><input type="url" placeholder="https://..." value={tenantForm.leaseDocumentUrl} onChange={(event) => setTenantForm({ ...tenantForm, leaseDocumentUrl: event.target.value })} /></label>
         </div><div className="form-actions"><button className="primary-button" onClick={() => void submitTenant()}><Save size={17} /> Save tenant</button></div>
       </section>}
-      <section className="panel"><SectionHeading title="Tenant register" description="Active and historical leases remain available for reporting." action={<button className="secondary-button" onClick={() => window.print()}><Printer size={16} /> Print register</button>} />
+      <section className="panel"><SectionHeading title="Tenant register" description="OCR is only a screening aid; open each ID image and verify it before approval." action={<button className="secondary-button" onClick={() => window.print()}><Printer size={16} /> Print register</button>} />
+        {identityReviewError && <p className="form-error" role="alert">{identityReviewError}</p>}
         <div className="table-toolbar"><label className="search-field"><Search size={16} /><input placeholder="Search tenants by name, phone or email" value={tenantSearch} onChange={(event) => setTenantSearch(event.target.value)} /></label><select value={tenantFilter} onChange={(event) => setTenantFilter(event.target.value as typeof tenantFilter)}><option value="all">All tenants</option><option value="arrears">With arrears</option><option value="current">Current accounts</option><option value="vacated">Vacated</option></select><span className="muted">{visibleTenants.length} shown</span></div>
-        {workspace.tenants.length === 0 ? <EmptyState><Users size={28} /><strong>No tenants registered</strong></EmptyState> : <div className="table-wrap"><table className="data-table"><thead><tr><th>Tenant</th><th>Property / unit</th><th>Lease</th><th>Balances</th><th>Deposit</th><th>Status</th><th aria-label="Actions" /></tr></thead><tbody>{visibleTenants.map((tenant) => {
+        {workspace.tenants.length === 0 ? <EmptyState><Users size={28} /><strong>No tenants registered</strong></EmptyState> : <div className="table-wrap"><table className="data-table"><thead><tr><th>Tenant</th><th>Property / unit</th><th>Lease</th><th>Balances</th><th>Deposit</th><th>ID card review</th><th>Status</th><th aria-label="Actions" /></tr></thead><tbody>{visibleTenants.map((tenant) => {
           const unit = workspace.properties.find((property) => property.id === tenant.propertyId)?.units.find((item) => item.id === tenant.unitId)
-          return <tr key={tenant.id}><td><strong>{tenant.fullName}</strong><small>{tenant.phone}<br />{tenant.email}</small></td><td>{propertyName(workspace.properties, tenant.propertyId)}<small>{unit?.name || '-'}</small></td><td>{shortDate(tenant.leaseStart)}<small>{tenant.leaseEnd ? `Recorded end ${shortDate(tenant.leaseEnd)} · Monthly renewal` : 'Monthly renewal · Open-ended'}</small></td><td>Rent {currency.format(tenant.balance)}<small>Agreement {currency.format(tenant.agreementFeeBalance || 0)} · Water {currency.format(tenant.waterBalance)} · Garbage {currency.format(tenant.garbageBalance)}</small></td><td>{currency.format(tenant.depositBalance)}</td><td><span className={`status-badge ${tenant.status}`}>{tenant.status}</span><small>{tenant.accountActive === false ? 'Account inactive' : 'Account active'}</small></td><td><div className="row-actions"><button className="icon-button" title="Edit tenant or transfer property" onClick={() => startTenant(tenant)} disabled={locked || tenant.status === 'vacated'}><Edit3 size={16} /></button><button className="icon-button" title={tenant.accountActive === false ? 'Activate tenant account' : 'Deactivate tenant account'} disabled={locked || tenant.status === 'vacated'} onClick={() => void onAction(`/tenants/${tenant.id}/account`, { active: tenant.accountActive === false })}>{tenant.accountActive === false ? <Users size={16} /> : <UserMinus size={16} />}</button><button className="icon-button danger" title="Move tenant out" disabled={locked || tenant.status === 'vacated'} onClick={() => { if (window.confirm(`Complete move-out for ${tenant.fullName}?`)) void onAction(`/tenants/${tenant.id}/vacate`, { depositRefund: 0 }) }}><UserMinus size={16} /></button></div></td></tr>
+          const identityDocument = tenant.documents?.find((document) =>
+            document.id === tenant.identityVerificationDocumentId && document.category === 'tenant-id'
+          )
+          const identityStatus = tenant.identityVerificationStatus
+          const ocrMessage = identityDocument?.ocrStatus === 'likely_id'
+            ? 'OCR found ID-like text'
+            : identityDocument?.ocrStatus === 'not_scanned'
+              ? 'PDF: manual check'
+              : identityDocument ? 'Manual check needed' : 'No ID uploaded'
+          return <tr key={tenant.id}>
+            <td><strong>{tenant.fullName}</strong><small>{tenant.phone}<br />{tenant.email}</small></td>
+            <td>{propertyName(workspace.properties, tenant.propertyId)}<small>{unit?.name || '-'}</small></td>
+            <td>{shortDate(tenant.leaseStart)}<small>{tenant.leaseEnd ? `Recorded end ${shortDate(tenant.leaseEnd)} · Monthly renewal` : 'Monthly renewal · Open-ended'}</small></td>
+            <td>Rent {currency.format(tenant.balance)}<small>Agreement {currency.format(tenant.agreementFeeBalance || 0)} · Water {currency.format(tenant.waterBalance)} · Garbage {currency.format(tenant.garbageBalance)}</small></td>
+            <td>{currency.format(tenant.depositBalance)}</td>
+            <td>
+              <span className={`status-badge ${identityStatus === 'approved' ? 'active' : identityStatus === 'rejected' ? 'danger' : identityStatus === 'pending_review' ? 'pending' : 'vacated'}`}>
+                {identityStatus ? identityStatus.replace('_', ' ') : 'not submitted'}
+              </span>
+              <small>{ocrMessage}{identityDocument?.ocrConfidence !== undefined ? ` · ${identityDocument.ocrConfidence}% OCR confidence` : ''}</small>
+              {identityDocument && <div className="row-actions">
+                <button className="icon-button" title="Download ID card for review" aria-label={`Download ID image for ${tenant.fullName}`} onClick={() => void downloadTenantIdentity(tenant)}><Download size={16} /></button>
+                {identityStatus === 'pending_review' && <>
+                  <button className="icon-button" title="Approve tenant ID" aria-label={`Approve ID for ${tenant.fullName}`} disabled={locked} onClick={() => void reviewTenantIdentity(tenant, 'approved')}><CheckCircle2 size={16} /></button>
+                  <button className="icon-button danger" title="Reject and request a clearer ID" aria-label={`Request a new ID from ${tenant.fullName}`} disabled={locked} onClick={() => void reviewTenantIdentity(tenant, 'rejected')}><XCircle size={16} /></button>
+                </>}
+              </div>}
+            </td>
+            <td><span className={`status-badge ${tenant.status}`}>{tenant.status}</span><small>{tenant.accountActive === false ? 'Account inactive' : 'Account active'}</small></td>
+            <td><div className="row-actions"><button className="icon-button" title="Edit tenant or transfer property" onClick={() => startTenant(tenant)} disabled={locked || tenant.status === 'vacated'}><Edit3 size={16} /></button><button className="icon-button" title={tenant.accountActive === false ? 'Activate tenant account' : 'Deactivate tenant account'} disabled={locked || tenant.status === 'vacated'} onClick={() => void onAction(`/tenants/${tenant.id}/account`, { active: tenant.accountActive === false })}>{tenant.accountActive === false ? <Users size={16} /> : <UserMinus size={16} />}</button><button className="icon-button danger" title="Move tenant out" disabled={locked || tenant.status === 'vacated'} onClick={() => { if (window.confirm(`Complete move-out for ${tenant.fullName}?`)) void onAction(`/tenants/${tenant.id}/vacate`, { depositRefund: 0 }) }}><UserMinus size={16} /></button></div></td>
+          </tr>
         })}</tbody></table></div>}
       </section>
     </>}

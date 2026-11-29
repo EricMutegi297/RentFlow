@@ -118,6 +118,7 @@ export function sanitizeTenant(tenant: Tenant) {
     loginOtpExpiresAt: _loginOtpExpiresAt,
     loginOtpAttempts: _loginOtpAttempts,
     loginOtpSentAt: _loginOtpSentAt,
+    idDocumentUrl: _idDocumentUrl,
     ...safeTenant
   } = tenant;
   return { ...safeTenant, documents: sanitizeDocuments(tenant.documents) };
@@ -445,7 +446,8 @@ export function buildWorkspace(db: DatabaseShape, landlord: Landlord, actor: Act
         ...actor,
         agreementUploadDueAt: tenantScope.agreementUploadDueAt,
         agreementUploaded: tenantHasCurrentAgreement(tenantScope),
-        agreementUploadRequired: tenantAgreementUploadIsRequired(tenantScope)
+        agreementUploadRequired: tenantAgreementUploadIsRequired(tenantScope),
+        identityVerificationStatus: tenantScope.identityVerificationStatus
       }
       : actor,
     landlord: sanitizeLandlord(landlord, access),
